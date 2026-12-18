@@ -1,0 +1,117 @@
+{
+  "id": "canopy.creek",
+  "version": 1,
+  "title": "The Quiet Side of the Road",
+  "targetMinutes": 10,
+  "intro": [
+    {
+      "seconds": 3,
+      "image": "A drop gathers on Cedar’s lowest spray. Wet bark and small cones frame the creek.",
+      "sound": "One close drip. No music.",
+      "caption": "Rain drips from the branches."
+    },
+    {
+      "seconds": 3,
+      "image": "Beyond Redwood’s broad roots, a straw stem turns in a circle against the road pipe.",
+      "sound": "A hollow tap repeats.",
+      "caption": "Straw taps against the pipe."
+    },
+    {
+      "seconds": 3,
+      "image": "On the near side of the road, the dry creek bed holds the shadow of a little bridge.",
+      "sound": "Leave space for the missing creek.",
+      "caption": "The near bank is quiet."
+    }
+  ],
+  "beats": [
+    { "phase": "listen", "seconds": 81, "hint": "Find where the floating straw stops." },
+    { "phase": "trace", "seconds": 150, "hint": "Follow the wet ditch past the rows of trays." },
+    { "phase": "open", "seconds": 150, "hint": "Look for the loose edge of the blockage." },
+    { "phase": "carry", "seconds": 100, "hint": "Follow the current to the pale seed caught in the reeds." },
+    { "phase": "plant", "seconds": 110, "hint": "Find a crescent of wet soil beside Redwood’s roots." }
+  ],
+  "discoveries": [
+    { "site": "furrow", "cue": "A crooked row of old apple trees ends at a grid of empty trays." },
+    { "site": "furrow", "cue": "Several weathered stacks have the same faded dispatch number, 47." },
+    {
+      "site": "furrow",
+      "cue": "A clean strip under the last stack leads to grass in the pickup lane. A bird has nested in the stopped belt."
+    }
+  ],
+  "remaining": {
+    "brace": "Follow the ditch to the field. Look for a flat stone under the rocking branch.",
+    "peel": "Look for foam around the alder beneath the stone arch."
+  },
+  "actions": {
+    "farm": {
+      "site": "furrow",
+      "input": "enter",
+      "prompt": "Look across the rows",
+      "cue": "A break in the hedge frames hundreds of identical unused planting trays and one older crooked row of fruit trees.",
+      "effect": "A last tray drops onto a stack. The indexing arm returns to rest.",
+      "caption": "A tray clicks into place in the empty field."
+    },
+    "brace": {
+      "site": "furrow",
+      "input": "tap",
+      "prompt": "Prop up the branch",
+      "cue": "The current rocks a forked branch above a flat stone at the head of the field ditch.",
+      "effect": "A root eases the stone under the fork. The branch stays up. The reeds under it loosen.",
+      "caption": "The branch settles on the stone."
+    },
+    "peel": {
+      "site": "pipe",
+      "input": "tap",
+      "prompt": "Free the inlet",
+      "cue": "Foam gathers behind the fork of an alder wedged under the arch.",
+      "effect": "The wood shifts and water finds a clear course through the arch.",
+      "caption": "The current rushes under the arch."
+    },
+    "take": {
+      "site": "bend",
+      "input": "tap",
+      "prompt": "Gather the seed",
+      "cue": "A winged seed rocks in a reed fork below the little bridge. It stays within reach.",
+      "effect": "The seed nestles in Cedar’s lowest spray. The fork is empty.",
+      "caption": "A papery rustle in Cedar’s branches."
+    },
+    "sow": {
+      "site": "shelter",
+      "input": "tap",
+      "prompt": "Plant the seed",
+      "cue": "A crescent of silt darkens in the shelter of Redwood’s roots. A shallow hollow catches one drop.",
+      "effect": "Cedar folds soil over one seed. The print of its wing remains in the silt beside two sets of roots.",
+      "caption": "Soft soil settles. The creek runs on."
+    }
+  },
+  "flow": {
+    "effect": "The straw slips through the pipe. Its shadow crosses the old waterline, the seed comes to rest and the planting pocket darkens.",
+    "caption": "Water runs under the road toward the bend."
+  },
+  "cycle": [
+    {
+      "stage": "still",
+      "cue": "Leaf shadows steady on the stones.",
+      "caption": "Water over gravel.",
+      "response": "Leave the gravel shelf clear."
+    },
+    {
+      "stage": "gather",
+      "cue": "A breeze turns the leaves and ruffles the puddles.",
+      "caption": "Wind in the hedge.",
+      "response": "Bend grasses away from the sheltered path. Keep the camera steady."
+    },
+    {
+      "stage": "shower",
+      "cue": "Rain beads on bark. Small pools join across the clay.",
+      "caption": "Rain on leaves. Water in the low path.",
+      "response": "Soft clay yields under roots. Leave the higher grass firm and the low path passable."
+    },
+    {
+      "stage": "drain",
+      "cue": "Water threads back between the stones, leaving a fresh ribbon of silt.",
+      "caption": "Drops fall from the bridge.",
+      "response": "Return the clay to normal. Keep the seed print and creek intact."
+    }
+  ]
+}

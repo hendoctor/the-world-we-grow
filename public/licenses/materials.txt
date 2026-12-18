@@ -1,0 +1,44 @@
+The World We Grow
+
+These surface maps, plant textures and lighting inputs come from Poly Haven under CC0.
+https://polyhaven.com/license
+
+Pine Bark by Dimitrios Savva, diffuse and OpenGL normal
+https://polyhaven.com/a/pine_bark
+
+Mossy Rock by Rob Tuytel, diffuse and OpenGL normal
+https://polyhaven.com/a/mossy_rock
+
+Brown Mud 03 by Rob Tuytel, diffuse and OpenGL normal
+https://polyhaven.com/a/brown_mud_03
+
+Grass Path 2 by Rob Tuytel, diffuse
+https://polyhaven.com/a/grass_path_2
+
+Weathered Planks by Dario Barresi and Dimitrios Savva, diffuse and OpenGL normal
+https://polyhaven.com/a/weathered_planks
+
+Distressed Painted Planks by Rob Tuytel, diffuse
+https://polyhaven.com/a/distressed_painted_planks
+
+Forest Ground 04 by Rob Tuytel and Rico Cilliers, diffuse
+https://polyhaven.com/a/forest_ground_04
+
+Dry River Pebbles by Amal Kumar, diffuse and OpenGL normal
+https://polyhaven.com/a/dry_river_pebbles
+
+Fir Tree 01 by Rob Tuytel and Rico Cilliers, twig diffuse and alpha
+https://polyhaven.com/a/fir_tree_01
+
+Fern 02 by Rob Tuytel and Rico Cilliers, diffuse and alpha
+https://polyhaven.com/a/fern_02
+
+Shrub 01 by Rico Cilliers, diffuse and alpha
+https://polyhaven.com/a/shrub_01
+
+Qwantani Late Afternoon Pure Sky by Greg Zaal and Jarod Guest, Radiance HDR
+https://polyhaven.com/a/qwantani_late_afternoon_puresky
+
+The 1K source files were checked against the hashes in the Poly Haven file index. The first seven surface maps were converted to WebP at quality 85. For the subsequent surfaces, the game uses quality 86 for color and 84 for normals. Plant scans and original seeded brushwork form the 2048 px canopy atlas. The HDR sky supplied radiance for the dome and a custom offline diffuse light bake. The game renders its own three-dimensional scenery, cameras, water, characters and lighting in real time. The soundscape is synthesized locally.
+
+Three.js is distributed under MIT. Cormorant Garamond and DM Sans are distributed under the SIL Open Font License. The accompanying license files are in this directory.
