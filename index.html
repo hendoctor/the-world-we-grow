@@ -7,7 +7,7 @@
     <meta http-equiv="Content-Security-Policy" content="frame-src https://rootedai.tech" />
     <meta
       name="description"
-      content="Walk the rain-soaked countryside as Cedar. Follow a quiet creek, bring water home to Redwood, and plant the first seed."
+      content="Walk as Cedar or Redwood. Follow a quiet creek, bring water home to the grove, and plant the first seed."
     />
     <title>The World We Grow</title>
     <link rel="icon" href="/sprig.svg" />
@@ -52,7 +52,7 @@
       </symbol>
     </svg>
     <main id="world">
-      <canvas id="scene" tabindex="0" aria-label="Cedar’s creek valley" aria-describedby="key-help"></canvas>
+      <canvas id="scene" tabindex="0" aria-label="Creek valley" aria-describedby="key-help"></canvas>
       <div id="frame"></div>
       <section id="opening" aria-label="Title">
         <picture id="menu-still" aria-hidden="true">
@@ -65,7 +65,8 @@
           <h1>The World<br />We Grow</h1>
           <div id="entrance">
             <p id="boot" role="status">Waking the valley…</p>
-            <button id="begin" class="primary" hidden>Begin</button>
+            <button id="begin" class="primary" hidden>New walk</button>
+            <button id="new-walk" hidden>New walk</button>
           </div>
         </div>
         <div class="edge" id="title-settings">
@@ -94,6 +95,28 @@
             <svg><use href="#tune" /></svg>
           </button>
         </div>
+      </section>
+      <section id="guardians" hidden aria-labelledby="choose">
+        <canvas id="grove-shade" aria-hidden="true"></canvas>
+        <button id="guardian-back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Back</button>
+        <button id="guardian-audio" class="disc" aria-label="Mute sound"><svg><use href="#sound" /></svg></button>
+        <h2 id="choose">Choose your guardian</h2>
+        <div id="characters" role="radiogroup" aria-labelledby="choose">
+          <canvas id="portraits" width="720" height="480" aria-hidden="true"></canvas>
+          <button id="choose-cedar" class="walk-as" role="radio" aria-checked="true">
+            <span>Cedar</span>
+          </button>
+          <button id="choose-redwood" class="walk-as" role="radio" tabindex="-1" aria-checked="false">
+            <span>Redwood</span>
+          </button>
+        </div>
+        <button id="guardian-begin" class="primary">Begin</button>
+        <dialog id="confirm" aria-labelledby="replace-title" aria-describedby="replace-help">
+          <h3 id="replace-title">Start a new walk?</h3>
+          <p id="replace-help">This replaces your saved walk on this browser.</p>
+          <button id="keep" autofocus>Keep this walk</button>
+          <button id="reset" class="primary">Start again</button>
+        </dialog>
       </section>
       <section id="story" hidden aria-label="Opening story">
         <p id="narration" aria-live="polite"></p>
@@ -210,8 +233,12 @@
                 <dd>Drag open space · Arrows</dd>
                 <dt>Move wood or stones</dt>
                 <dd>Drag with the left button</dd>
-                <dt>Jump</dt>
-                <dd>Space</dd>
+                <dt>Reel in / extend</dt>
+                <dd>Scroll up / down while holding</dd>
+                <dt>Throw a light load</dt>
+                <dd>T or flick sideways</dd>
+                <dt>Jump / front flip</dt>
+                <dd>Space · Again in the air</dd>
                 <dt>Brace roots</dt>
                 <dd>R</dd>
                 <dt>Grab or grapple</dt>
@@ -252,21 +279,30 @@
               <p id="touch-help">
                 Drag the left circle to walk. Tap Sprint or pull past the rim to run. Lift your thumb to stop.
                 Drag wood or a stone to move it. Slide up to lift light pieces. Lift your finger to let go.
-                Drag open space to look around. For a jammed log, stand on the bank and drag one end.
-                Cedar braces as you pull. Hold roots in soil by the jam to plant a helper cone.
+                Double-tap open space to jump. Double-tap again in the air to flip.
+                Flick a held light piece sideways to throw. Drag open space to look around.
+                For a jammed log, stand on the bank and drag one end.
+                Your roots brace as you pull. Hold roots in soil by the jam to plant a helper cone.
                 Hold the branch to grab scenery, or tap to keep a grip. Tap again to release.
                 Use the stick to climb or shimmy. Jump to pull up or lift. Drag the windfall along the bank
                 or hold roots and branch together to roll it. Tap the compass for guidance.
               </p>
               <p id="log-help">
                 Drag wood or a stone to move it. Drag up to lift light pieces. Release to let go.
-                Stand on the bank and drag one end of a jammed log. Cedar braces as you pull.
+                Click a piece to keep your grip. Click again or press Q to release.
+                Stand on the bank and drag one end of a jammed log. Your roots brace as you pull.
                 P plants a helper cone in firm soil near the jam. Hold E or right click to grab scenery.
                 A quick tap keeps your grip until E or Q. Space lifts or lowers light objects.
                 At the windfall, drag along the bank, jump or hold R and E. With the guide on, hold W to follow the creek.
               </p>
             </div>
             <div id="settings" hidden>
+              <label id="change-hero"><span id="character-label">Character</span>
+                <select id="character">
+                  <option value="cedar">Cedar</option>
+                  <option value="redwood">Redwood</option>
+                </select>
+              </label>
               <label
                 >Sound level <input type="range" id="volume" min="0" max="100" step="5" value="70"
               /></label>
@@ -315,11 +351,6 @@
               <button id="tidy" hidden>Restore scenery</button><button id="restart">New walk</button>
             </div>
             <p id="save-status"></p>
-          </div>
-          <div id="confirm" hidden>
-            <p>Begin again at Rain Meadow? This replaces your current walk on this browser.</p>
-            <button id="keep" class="primary">Keep this walk</button>
-            <button id="reset" class="choice">Start again</button>
           </div>
         </div>
       </section>

@@ -2,7 +2,7 @@
 
 ## The game
 
-The World We Grow uses original procedural characters, animal models, terrain, structures, gameplay and interface artwork. The creek, wind, footsteps and wildlife sounds are synthesized in the browser using Web Audio. The original forest soundtrack was composed and rendered locally with procedural acoustic-style instruments; these are synthesized emulations, not live performances. The game includes no third-party music recordings or character models.
+The World We Grow uses original procedural characters, animal models, terrain, structures, gameplay and interface artwork. The two playable characters use original procedural geometry and animation. The creek, wind, nonverbal character voices, movement and wildlife sounds are synthesized in the browser using Web Audio. The original forest soundtrack was composed and rendered locally with procedural acoustic-style instruments; these are synthesized emulations, not live performances. The game includes no third-party music recordings or character models.
 
 The respective owners retain rights in the original game, code and artwork. Publication of this source does not grant a general open-source license. GitHub’s terms and the individual third-party licenses below continue to apply.
 

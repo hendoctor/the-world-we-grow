@@ -1,9 +1,10 @@
+import { body } from './body'
 import type { Adventure } from './adventure'
 import type { Actor, Intent } from './contracts'
 import { STEP } from './contracts'
 import { distance, clamp, smooth, wrap, direction, type Point } from './math'
 import { add, sub, unit, dot, perp, forward, slide } from './collision'
-import { approach, radius, bodies } from './motion'
+import { approach, bodies } from './motion'
 import { type Anchor, purchase, vertical, hand, length3, reach } from './contacts'
 import { span, type Hold } from '../world/inventory'
 import { branchResponse } from './response'
@@ -39,7 +40,8 @@ export function rootForDrag(g: Adventure, input: Intent) {
   if (!input.grip || !g.branch.direct || Math.hypot(input.move.x, input.move.z) > 0.1) return false
   if (!h) return g.branch.direct.roll !== undefined && g.branch.direct.moved
   const loose = h.kind === 'drift' || g.contacts.bodies.changed.has(h.id)
-  return resistance(h, loose) > 215 && Math.hypot(input.grip.offset.x, input.grip.offset.z) > 0.06
+  const offset = g.branch.dragOffset(input)!
+  return resistance(h, loose) > 215 && Math.hypot(offset.x, offset.z) > 0.06
 }
 
 function dragGoal(a: Actor, h: Hold, start: Point, offset: Point, carry: boolean) {
@@ -189,7 +191,7 @@ export class Traverse {
     const start = g.branch.direct
     // Walk a loose load with the stick or keyboard. The pointer controls
     // the reach relative to that walk, never the camera or Cedar's feet.
-    const drag = input.grip?.offset
+    const drag = g.branch.dragOffset(input)
     const offset = start &&
       drag && {
         x: drag.x + a.x - start.from.x,
@@ -266,7 +268,8 @@ export class Traverse {
     const push = ahead > 0.29 && !this.lifted
     const dir = forward(g.view.yaw),
       side = perp(dir)
-    const desired = this.lifted ? 1.68 : push ? 4.95 : pulling || ahead < -0.25 ? 1.07 : 1.47
+    const desired =
+      g.branch.distanceGoal ?? (this.lifted ? 1.68 : push ? 4.95 : pulling || ahead < -0.25 ? 1.07 : 1.47)
     this.reel = approach(this.reel, desired, STEP * (push ? 4.6 : 3.25))
     const p = add(add(a, dir, this.reel), side, sideInput(input) * (pulling ? 1.7 : 0.21))
     const goal = {
@@ -293,6 +296,8 @@ export class Traverse {
     a.sprinting = a.braking = false
     a.grounded = false
     a.coyote = a.jumpBuffer = a.impact = 0
+    a.jumps = a.flightTime = a.flip = 0
+    a.jumpHeld = input.jump
     a.vx = a.vy = a.vz = 0
     a.growth = approach(a.growth, a.growthGoal, STEP * 0.06)
     a.strain = approach(a.strain, 0.73, STEP * 4)
@@ -319,7 +324,7 @@ export class Traverse {
       }
       return
     }
-    const gripHeight = 1.94 + (a.growth - 0.5) * 0.97
+    const gripHeight = 1.94 + (a.growth - 0.5) * 0.97 + (a.id === 'redwood' ? 0.17 : 0)
     const ground = map.ground(a.x, a.z)
     const fallBack = () => {
       g.branch.cancel('blocked')
@@ -389,7 +394,7 @@ export class Traverse {
     const horiz = { x: (desired.x - a.x) * portion, z: (desired.z - a.z) * portion }
     const near = bodies(g.land, a, g.log.offset, 2)
     const shapes = inReach(a) && a.y < 1.84 ? map.obstacles(a, near) : map.barriers(a, near)
-    const next = slide(a, horiz, radius, 1, shapes).position
+    const next = slide(a, horiz, body(a).sweep, 1, shapes).position
     if (!inBounds(next.x, next.z)) return fallBack()
     if (
       distance(a, next) < 0.001 &&

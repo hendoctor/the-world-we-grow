@@ -1,3 +1,4 @@
+import { sizeAt } from '../game/body'
 import { bridgeObstacles } from '../game/bridge'
 import * as T from 'three'
 import type { Adventure } from '../game/adventure'
@@ -241,7 +242,7 @@ export class Roots {
     if (!this.anchored || reset) this.yaw = a.yaw
     this.anchored = holding
     const h = traits(a.growth),
-      scale = h.height / 3.1
+      scale = sizeAt(a.growth)
     const speed = Math.hypot(a.vx, a.vz),
       run = clamp((speed - h.speed) / 2.3)
     // Predict a landing ahead by half the stance and the full transfer.
@@ -345,12 +346,13 @@ export class Roots {
       f.lift = 0.112 + 0.018 * speed
     }
   }
-  update(g: Adventure, body: T.Vector3, scale: number, _dt: number, steady: boolean) {
+  update(g: Adventure, body: T.Vector3, scale: number, _dt: number, steady: boolean, soles?: T.Vector3[]) {
     const a = g.actor,
       reset = this.owner !== a
     this.step(g)
     const grounded = a.grounded,
       holding = grounded && a.grip > 0
+    const width = soles ? smooth(0.02, 0.71, a.grip) * (a.id === 'redwood' ? 1.11 : 0.9) : 1
     const timber = logBody(g.log.offset)
     const raised = grounded && a.y - g.contacts.ground(a.x, a.z) > 0.34
     const onLog = raised && gap(a, timber) < radius
@@ -375,7 +377,10 @@ export class Roots {
         heel.y =
           Math.max(heel.y, floor(heel) + 0.034) +
           Math.sin(Math.PI * foot.swing) * (steady ? 0.065 : foot.lift)
-      const flank = radial(body, 0.253 * scale, angle + 0.085, 0.305 * scale)
+      const source = soles?.[Math.cos(toes[i]) > 0 ? 1 : 0]
+      const flank = source
+        ? radial(source, 0.104 * scale, angle, 0.116 * scale)
+        : radial(body, 0.253 * scale, angle + 0.085, 0.305 * scale)
       const arch = radial(
         flank.clone().lerp(heel, 0.41),
         0.061 * grow * Math.sin(i * 2.13 + 0.43),
@@ -415,8 +420,10 @@ export class Roots {
       } else pad.set(0, 0, 0, 0)
       foot.main(
         [
-          at(body, 0, 0.54 * scale, 0),
-          radial(body, 0.148 * scale, angle, 0.411 * scale),
+          source ? at(source, 0, 0.178 * scale, 0) : at(body, 0, 0.54 * scale, 0),
+          source
+            ? radial(source, 0.044 * scale, angle, 0.154 * scale)
+            : radial(body, 0.148 * scale, angle, 0.411 * scale),
           flank,
           arch,
           shank,
@@ -425,7 +432,7 @@ export class Roots {
           toe,
           tip,
         ],
-        scale * (1 + 0.08 * set),
+        width * scale * (1 + 0.08 * set),
       )
       for (let j = 0; j < 2; j++) {
         // Stagger secondary forks along the root instead of repeating a
@@ -449,8 +456,16 @@ export class Roots {
           } else p.y = start.y - 0.054 * f
           line.push(p)
         }
-        foot.sides[j](line, scale * (0.74 + grow * 0.32))
+        foot.sides[j](line, width * scale * (0.74 + grow * 0.32))
       }
+    }
+    if (soles && width < 0.32) {
+      for (const pad of this.heels) pad.set(0, 0, 0, 0)
+      if (grounded)
+        soles.forEach((p, i) => {
+          const weight = 1 - smooth(0.05, 0.26, p.y - a.y)
+          this.heels[i].set(p.x, p.z, Math.sin(a.yaw) * 0.2 * weight, -Math.cos(a.yaw) * 0.2 * weight)
+        })
     }
     const pressed = holding && a.grip >= 0.7
     this.litter.update(

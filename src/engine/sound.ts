@@ -1,6 +1,8 @@
 import { createCreekAudio } from './creek-audio.mjs'
 import { distance, clamp, random } from '../game/math'
-import type { Adventure, Cue, Feedback } from '../game/adventure'
+import type { Adventure, Feedback } from '../game/adventure'
+import { renderTake, sampleRate } from './palette'
+import { FoleyDirector, type Note } from './foley'
 import { flowing, phase } from '../game/chapter'
 import { middle, bankDistance } from '../world/basin'
 import { sites } from '../world/landmarks'
@@ -21,9 +23,9 @@ export class Soundscape {
   private level = 0.73
   private time = 0
   private nextKnock = 0
-  private lastWater = -1
-  private lastBrush = -1
-  private lastStep = 0
+  private foleyDirector = new FoleyDirector()
+  private takes = new Map<string, AudioBuffer>()
+  private live = new Map<Note['channel'], { source: AudioBufferSourceNode; gain: GainNode; at: number }>()
   private lastFoley = -1
   private heard = new WeakMap<Resident, number>()
   private playing = false
@@ -92,7 +94,7 @@ export class Soundscape {
     return source
   }
   get active() {
-    return this.context?.state === 'running' && this.playing
+    return this.context?.state === 'running' && this.playing && this.level > 0
   }
   private build() {
     const ctx = (this.context = new AudioContext())
@@ -116,8 +118,41 @@ export class Soundscape {
     const a = noise.getChannelData(0)
     for (let i = 0; i < a.length; i++) a[i] = 2 * this.rand() - 1
   }
+  private selection = 0
+  private previewAt = -1
+  /** A single hollow wood tap from a deliberate choice. Leave the creek
+   * stopped, and do not dispatch a gameplay cue or an objective sound. */
+  async greeting(id: Note['hero'], volume: number) {
+    if (!volume) return
+    clearTimeout(this.suspendTimer)
+    const selection = ++this.selection
+    try {
+      if (!this.context) this.build()
+      const ctx = this.context!
+      if (ctx.state !== 'running') await ctx.resume()
+      if (selection !== this.selection || ctx.currentTime - this.previewAt < 0.15) return
+      this.previewAt = ctx.currentTime
+      const gain = this.output!.gain
+      if (!this.playing) {
+        gain.cancelScheduledValues(ctx.currentTime)
+        gain.setTargetAtTime(clamp(volume) * 0.82, ctx.currentTime, 0.012)
+        this.suspendTimer = setTimeout(() => {
+          if (!this.playing && ctx.state === 'running') void ctx.suspend().catch(() => {})
+        }, 700)
+      } else this.score?.duck(.45)
+      const f = id === 'cedar' ? 612 : 407
+      const pan = id === 'cedar' ? -0.21 : 0.21
+      this.tone(f * 1.045, f, 0.22, 0.105, pan, 0.018)
+      this.tone(f * 0.505, f * 0.49, 0.16, 0.088, pan, 0.012)
+      this.tone(f * 2.65, f * 2.46, 0.082, 0.028, pan, 0.01)
+      this.hiss(1600, 0.085, 0.018, pan, 0.008)
+    } catch {
+      /* Silent selection is always available. */
+    }
+  }
   async play(level = this.level) {
     clearTimeout(this.suspendTimer)
+    this.selection++
     this.level = level
     if (!level) {
       this.pause()
@@ -141,6 +176,7 @@ export class Soundscape {
       this.output.gain.setTargetAtTime(this.playing ? this.level : 0, this.context.currentTime, 0.044)
   }
   pause() {
+    this.selection++
     this.playing = false
     this.volume(this.level)
     this.sound?.stop()
@@ -152,9 +188,15 @@ export class Soundscape {
     this.suspendTimer = setTimeout(() => {
       if (!this.playing && this.context?.state === 'running') void this.context.suspend().catch(() => {})
     }, 140)
+    for (const part of this.live.values()) { try { part.source.stop(this.context!.currentTime + 0.025) } catch {} }
+    this.live.clear()
   }
   update(game: Adventure, rain: number, t: number, wildlife: Wildlife) {
-    if (!this.active || !this.sound || t - this.time < 0.083) return
+    if (!this.active || !this.sound) {
+      this.foleyDirector.silence(game.contacts.bodies.trail)
+      return
+    }
+    if (t - this.time < 0.083) return
     this.time = t
     this.attachGame(game)
     this.selectScore()
@@ -181,37 +223,15 @@ export class Soundscape {
     const rush =
       (open ? 1 : 0.31) * (1 - local) +
       (0.19 + 0.77 * (reach?.field.flux ?? 0) + 0.24 * (reach?.surge ?? 0)) * local
-    if (this.lastWater > trail.now) this.lastWater = -1
-    const hit = trail.audibleWater(this.lastWater)
-    if (hit) {
-      this.lastWater = hit.at
-      const amount = hit.amplitude
-      const side = clamp(
-        ((hit.position.x - a.x) * Math.cos(game.view.yaw) +
-          (hit.position.z - a.z) * Math.sin(game.view.yaw)) *
-          0.72,
-        -0.61,
-        0.61,
-      )
-      this.hiss(1710 + amount * 1680, 0.084 + amount * 0.24, amount * 0.079, side)
-      if (hit.motion === 'landing') {
-        this.hiss(485, 0.29, 0.108 * amount, -side, 0.018)
-        this.tone(211, 492, 0.169, 0.043 * amount, side, 0.086)
-      } else if (hit.motion === 'launch') {
-        this.tone(309, 708, 0.104, 0.025, side, 0.025)
-      }
-    }
-    // The same measured contact that bends the leaves carries a short,
-    // panned rustle. Do not put it on bare trail or every animation frame.
-    const stem = trail.plants.at(-1)
-    if (stem?.brush && trail.now - stem.at < 0.15 && t - this.lastBrush > 0.16) {
-      const { strength, dx, dz } = stem.brush
-      const amount = strength * (0.22 + 0.78 * stem.amplitude)
-      const side = clamp(dx * Math.cos(game.view.yaw) + dz * Math.sin(game.view.yaw), -0.73, 0.73)
-      this.lastBrush = t
-      this.hiss(2180 + 830 * strength, 0.134 + amount * 0.11, 0.061 * amount, side)
-      this.hiss(5230 - 540 * strength, 0.093, 0.027 * amount, side, 0.056)
-    }
+    for (const note of this.foleyDirector.contacts(
+      a.id,
+      trail,
+      a.x,
+      a.z,
+      game.view.yaw,
+      this.context!.currentTime,
+    ))
+      this.perform(note)
     const gain = (!game.water ? 0 : rush) / (1 + creek * 0.28)
     const swell = this.context ? Math.max(0, (this.flowEmphasisUntil - this.context.currentTime) / 1.5) : 0
     this.sound.setFlow(Math.round(Math.min(1, gain * (1 + .15 * swell)) * 100) / 100)
@@ -226,9 +246,52 @@ export class Soundscape {
       this.nextKnock = t + 2.6 + 1.9 * this.rand()
     }
   }
-  cue(kind: Cue, wet: boolean, at = -1) {
+  // Cache only used takes. A new kick replaces the previous vowel with
+  // a short fade, while material, foliage and creek sounds stay independent.
+  private perform(note: Note) {
+    const ctx = this.context!,
+      key = note.hero + note.color + note.take
+    let buffer = this.takes.get(key)
+    if (!buffer) {
+      const pcm = renderTake(note.hero, note.color, note.take)
+      buffer = ctx.createBuffer(1, pcm.length, sampleRate)
+      buffer.getChannelData(0).set(pcm)
+      this.takes.set(key, buffer)
+    }
+    const now = ctx.currentTime
+    const old = this.live.get(note.channel)
+    if (old) {
+      const fade = old.at === now ? 0 : 0.024
+      old.gain.gain.setValueAtTime(old.gain.gain.value, now)
+      old.gain.gain.linearRampToValueAtTime(0, now + fade)
+      old.source.stop(now + fade)
+    }
+    const source = ctx.createBufferSource(),
+      gain = ctx.createGain(),
+      pan = ctx.createStereoPanner()
+    gain.gain.setValueAtTime(note.gain, now)
+    source.buffer = buffer
+    source.playbackRate.value = note.rate
+    pan.pan.value = note.pan
+    source.connect(gain).connect(pan).connect(this.output!)
+    this.live.set(note.channel, { source, gain, at: now })
+    source.onended = () => {
+      if (this.live.get(note.channel)?.source === source) this.live.delete(note.channel)
+      source.disconnect()
+      gain.disconnect()
+      pan.disconnect()
+    }
+    if (note.channel === 'voice') this.score?.duck(buffer.duration / note.rate + .1)
+    source.start(now)
+  }
+  cue(event: Feedback, game: Adventure) {
     if (!this.active || !this.context) return
+    const { kind } = event
     const t = this.context.currentTime
+    const note = this.foleyDirector.cue(game.actor.id, event, t)
+    if (note) this.perform(note)
+    if (event.foot || kind === 'jump' || kind === 'flip' || kind === 'throw') return
+    const wet = game.water && game.actor.y < 0.05
     const r = this.rand(),
       pan = r - 0.5
     if (kind === 'toss') {
@@ -271,16 +334,6 @@ export class Soundscape {
         this.hiss(510, 0.226, 0.062, pan, 0.027)
         this.tone(237 + 13 * r, 161, 0.112, 0.026, -pan, 0.042)
       }
-    } else if (kind === 'step' || kind === 'land' || kind === 'jump') {
-      // Wet footfalls come from the moving water itself. Keep only the
-      // low wooden impact for take-off or landing under that splash.
-      if (kind === 'step' && (wet || t - this.lastStep < 0.17)) return
-      this.lastStep = t
-      const heavy = kind === 'land' ? 1.7 : kind === 'jump' ? 1.26 : 1
-      this.tone(116 + r * 35, 48, 0.116, 0.029 * heavy, pan)
-      if (wet) return
-      this.hiss(620, 0.088, 0.078 * heavy, pan)
-      this.hiss(3300, 0.12, 0.019 * heavy, pan, 0.042)
     } else if (kind === 'grip' || kind === 'brace') {
       // Damped, close contact. No sampled effects or bright reward chimes.
       this.hiss(wet ? 870 : 445, 0.18, 0.066, pan)
@@ -292,7 +345,7 @@ export class Soundscape {
       this.hiss(1650, 0.148, 0.039, 0.33)
       this.hiss(2540, 0.116, 0.021, 0.12, 0.046)
     } else if (kind === 'catch') {
-      if (this.feedback.grab(at)) this.accents?.grab(pan)
+      if (this.feedback.grab(event.at)) this.accents?.grab(pan)
     } else if (kind === 'miss') {
       this.hiss(1120, 0.113, 0.025, 0.2)
     } else if (kind === 'tug' || kind === 'rolled') {

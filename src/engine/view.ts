@@ -207,7 +207,9 @@ export class Viewport {
     this.light.crownRoom.value.set(radius * radius, span, point.y + 1.94)
     // Root tips and animal feet use the same active ribbon triangles.
     this.land.update(point.z, tier)
-    this.cedar.update(this.game, seconds, dt, first, still)
+    // The title has a separate full-resolution portrait stage.
+    this.cedar.group.visible = !menu
+    if (!menu) this.cedar.update(this.game, seconds, dt, first, still)
     this.chapter.update(this.game, dt, seconds, still, this.land.sample)
     const { wet, wind } = this.weather.update(this.game, dt, tier, still)
     this.animals.draw(this.wildlife, point, camera, tier)

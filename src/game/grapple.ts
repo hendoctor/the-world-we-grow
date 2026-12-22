@@ -1,3 +1,4 @@
+import { body as dimensions } from './body'
 import { type Anchor, hand, length3, reach } from './contacts'
 import type { Adventure } from './adventure'
 import type { Actor, Intent, Surface } from './contracts'
@@ -136,6 +137,41 @@ export class Branch {
   /** Original grip point in world space, present only for a live pointer. */
   direct?: Point & { from: XZ; moved: boolean; u: number; roll?: number }
   private fastReturn = false
+  // The wheel sets a target distance, never the position of a rigid body.
+  // Keep the press plane stable while a second axis moves the hand in depth.
+  private spool?: { axis: XZ; origin: number; desired: number; travel: number }
+  get distanceGoal() {
+    const s = this.spool
+    return s && s.origin + s.travel
+  }
+  dragOffset(input: Intent) {
+    const offset = input.grip?.offset
+    const s = this.spool
+    if (!offset || !s) return offset
+    const along = dot(offset, s.axis)
+    const shift = Math.max(1.04 - s.origin - along, s.travel)
+    return { ...add(offset, s.axis, shift), y: offset.y }
+  }
+  private reel(a: Actor, amount = 0) {
+    const t = this.target?.anchor
+    if (!t?.h.mass || !Number.isFinite(amount)) return
+    if (amount && !this.spool) {
+      const start = this.direct ?? t.point
+      const feet = this.direct?.from ?? a
+      const origin = distance(feet, start)
+      this.spool = { origin, axis: unit(sub(start, feet)), desired: origin, travel: 0 }
+    }
+    const s = this.spool
+    if (!s) return
+    const limit = reach - 0.4
+    // Limit input backlog against a blocked load and avoid winding up a
+    // long spring at either end of travel.
+    const room = Math.max(1.04, distance(a, t.point))
+    const next = clamp(s.desired + amount, 1.04, limit)
+    s.desired = amount ? clamp(next, Math.max(1.04, room - 3), Math.min(limit, room + 3)) : next
+    const error = s.desired - s.origin - s.travel
+    s.travel += clamp(error * 0.2, -0.078, 0.078)
+  }
   age = 0
   extension = 0
   private returning = 0
@@ -206,7 +242,7 @@ export class Branch {
         d = distance(a, p)
       if (d < 0.72 || d > REACH + 2.8) return
       const yaw = Math.abs(wrap(direction(a, p) - g.view.yaw))
-      const pitch = Math.abs(Math.atan2(p.y - a.y - traits(a.growth).eyes, d) - g.view.pitch)
+      const pitch = Math.abs(Math.atan2(p.y - a.y - dimensions(a).eyes, d) - g.view.pitch)
       const close = t.id === WIND && gap(a, logBody(g.log.offset)) <= traits(a.growth).length
       // A queued leaf tap may arrive after a turn or a lens change.
       // Apply the same view limit as a fresh reach in the current frame.
@@ -249,6 +285,7 @@ export class Branch {
     }
   }
   cancel(why: Result = 'released') {
+    this.spool = undefined
     if (this.direct) this.fastReturn = true
     this.direct = undefined
     this.queued = undefined
@@ -263,6 +300,7 @@ export class Branch {
     this.feedback = why === 'released' ? 20 : 63
   }
   reset() {
+    this.spool = undefined
     this.direct = undefined
     this.fastReturn = false
     this.age = this.extension = this.returning = this.feedback = 0
@@ -442,6 +480,7 @@ export class Branch {
           this.cancel(t ? 'released' : this.result)
       }
     }
+    if (this.target?.anchor) this.reel(a, input.reel)
     if (this.returning) {
       const tick = this.returning
       this.returning += this.fastReturn ? 2 : 1

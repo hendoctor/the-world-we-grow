@@ -6,13 +6,13 @@
   "intro": [
     {
       "seconds": 3,
-      "image": "A drop gathers on Cedar’s lowest spray. Wet bark and small cones frame the creek.",
+      "image": "A drop gathers on your lowest branch. Wet bark and small cones frame the creek.",
       "sound": "One close drip. No music.",
       "caption": "Rain drips from the branches."
     },
     {
       "seconds": 3,
-      "image": "Beyond Redwood’s broad roots, a straw stem turns in a circle against the road pipe.",
+      "image": "Beyond the old redwood’s broad roots, a straw stem turns in a circle against the road pipe.",
       "sound": "A hollow tap repeats.",
       "caption": "Straw taps against the pipe."
     },
@@ -28,7 +28,7 @@
     { "phase": "trace", "seconds": 150, "hint": "Follow the wet ditch past the rows of trays." },
     { "phase": "open", "seconds": 150, "hint": "Look for the loose edge of the blockage." },
     { "phase": "carry", "seconds": 100, "hint": "Follow the current to the pale seed caught in the reeds." },
-    { "phase": "plant", "seconds": 110, "hint": "Find a crescent of wet soil beside Redwood’s roots." }
+    { "phase": "plant", "seconds": 110, "hint": "Find a crescent of wet soil beside the old redwood’s roots." }
   ],
   "discoveries": [
     { "site": "furrow", "cue": "A crooked row of old apple trees ends at a grid of empty trays." },
@@ -72,15 +72,15 @@
       "input": "tap",
       "prompt": "Gather the seed",
       "cue": "A winged seed rocks in a reed fork below the little bridge. It stays within reach.",
-      "effect": "The seed nestles in Cedar’s lowest spray. The fork is empty.",
-      "caption": "A papery rustle in Cedar’s branches."
+      "effect": "The seed nestles in your lowest branch. The fork is empty.",
+      "caption": "A papery rustle in your branches."
     },
     "sow": {
       "site": "shelter",
       "input": "tap",
       "prompt": "Plant the seed",
-      "cue": "A crescent of silt darkens in the shelter of Redwood’s roots. A shallow hollow catches one drop.",
-      "effect": "Cedar folds soil over one seed. The print of its wing remains in the silt beside two sets of roots.",
+      "cue": "A crescent of silt darkens in the shelter of the old redwood’s roots. A shallow hollow catches one drop.",
+      "effect": "You fold soil over one seed. The print of its wing remains in the silt beside two sets of roots.",
       "caption": "Soft soil settles. The creek runs on."
     }
   },

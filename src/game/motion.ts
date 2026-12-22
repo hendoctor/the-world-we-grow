@@ -1,3 +1,5 @@
+import { body, builds, stride } from './body'
+import type { Hero } from './contracts'
 import { nearBridge, soffit, trunkHeight, vaultNormal } from './bridge'
 import type { Actor, Intent, Surface } from './contracts'
 import { STEP } from './contracts'
@@ -26,10 +28,10 @@ export function traits(growth: number) {
     eyes: 1.38 + g,
   }
 }
-export function spawn(p: XZ, yaw = 0, growth = 0.5): Actor {
+export function spawn(p: XZ, yaw = 0, growth = 0.5, id: Hero = 'cedar'): Actor {
   return {
     ...groundPoint(p),
-    id: 'cedar',
+    id,
     yaw,
     vx: 0,
     vy: 0,
@@ -43,6 +45,11 @@ export function spawn(p: XZ, yaw = 0, growth = 0.5): Actor {
     strain: 0,
     coyote: 0.1,
     jumpBuffer: 0,
+    jumps: 0,
+    jumpHeld: false,
+    flip: 0,
+    flightTime: 0,
+    throwTime: 0,
     impact: 0,
     growth,
     growthGoal: growth,
@@ -125,6 +132,7 @@ function roll(log: Windfall, a: Actor, branch: Branch) {
 
 export type Footfall =
   | 'jump'
+  | 'flip'
   | 'land'
   | 'step'
   | 'grip'
@@ -148,11 +156,13 @@ export function move(
   const effects: Footfall[] = []
   const dt = STEP
   const m = traits(a.growth)
+  const radius = body(a).sweep
   const oldGrip = a.grip,
     oldGait = a.gait,
     wasDown = a.grounded
   a.growth = approach(a.growth, a.growthGoal, dt * 0.06)
-  a.impact = approach(a.impact, 0, dt * 4.1)
+  a.impact = approach(a.impact, 0, dt / builds[a.id].landing)
+  a.throwTime = approach(a.throwTime, 0, dt)
   const plant = cmd.grip ? 1 / 8 : 1 / 16
   a.grip = approach(a.grip, cmd.brace && a.grounded ? 1 : 0, cmd.brace ? plant : 1 / 10)
   a.extension = branch.busy
@@ -160,10 +170,23 @@ export function move(
     : approach(a.extension, cmd.reach ? 1 : 0, cmd.reach ? 1 / 14 : 1 / 12)
   if (oldGrip < 1 && a.grip === 1) effects.push('grip')
   if (oldGrip === 1 && a.grip < 1) effects.push('unroot')
-  a.jumpBuffer = cmd.jump ? 0.15 : Math.max(0, a.jumpBuffer - dt)
+  const press = cmd.jump && (!a.jumpHeld || cmd.jumpPressed)
+  a.jumpHeld = cmd.jump
+  const free = !cmd.brace && a.grip < 0.3 && !branch.target && !branch.direct
   a.coyote = wasDown ? 0.11 : Math.max(0, a.coyote - dt)
-  if (a.jumpBuffer > 0 && a.coyote > 0 && !cmd.brace && a.grip < 0.3) {
-    a.jumpBuffer = a.coyote = 0
+  a.jumpBuffer = free ? Math.max(0, a.jumpBuffer - dt) : 0
+  const insideVault = !!contacts && a.y < 2.11 && nearBridge(a, 0.65)
+  if (press && free && !wasDown && a.jumps === 1 && !insideVault) {
+    // A new vertical kick leaves the swept horizontal velocity and ordinary
+    // air steering intact. Shallow water uses the same real bed contact.
+    a.jumps = 2
+    a.vy = 7.34 + 0.12 * Math.max(0, a.vy)
+    a.jumpBuffer = a.coyote = a.flightTime = 0
+    effects.push('flip')
+  } else if (press && free && a.jumps === 0) a.jumpBuffer = 0.15
+  if (a.jumpBuffer > 0 && a.coyote > 0 && free) {
+    a.jumpBuffer = a.coyote = a.flightTime = 0
+    a.jumps = 1
     a.vy = 7.05
     a.grounded = false
     effects.push('jump')
@@ -262,6 +285,7 @@ export function move(
   if (cross < radius - 0.015 && above) surface += fallen.height * (1 - 0.16 * clamp(cross / radius))
   const arrived = surface - a.y
   // Follow the bank downhill. Leaving the top of a log gives a short fall.
+  const travelOnFoot = distance(a, qp)
   a.x = qp.x
   a.z = qp.z
   a.vx = step.velocity.x
@@ -285,8 +309,13 @@ export function move(
     a.vy = 0
   } else a.grounded = false
   const speed = Math.hypot(a.vx, a.vz)
-  if (a.grounded)
-    a.gait += (speed * dt) / (1.9 + 1.2 * clamp((speed - m.speed) / (m.speed * (sprintScale - 1))))
+  if (a.grounded) {
+    a.jumps = a.flightTime = a.flip = 0
+    a.gait += travelOnFoot / stride(a.id, (speed - m.speed) / (m.speed * (sprintScale - 1)))
+  } else {
+    a.flightTime += dt
+    a.flip = a.jumps === 2 ? clamp(a.flightTime / builds[a.id].strideTime) : 0
+  }
   if (Math.floor(a.gait * 2) > Math.floor(oldGait * 2)) effects.push('step')
   const prior = log.offset,
     linked = log.linked

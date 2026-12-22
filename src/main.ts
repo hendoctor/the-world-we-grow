@@ -1,11 +1,12 @@
 import './style.css'
+import { Characters } from './interface/characters'
 import { FrameBudget } from './engine/frameBudget'
 import { QUALITY } from './engine/lighting'
 import { Viewport } from './engine/view'
 import { Soundscape } from './engine/sound'
 import { Adventure } from './game/adventure'
 import { STEP } from './game/contracts'
-import { intro, location } from './game/route'
+import { intro, location, names } from './game/route'
 import { clamp } from './game/math'
 import { Saves, browserStore } from './game/storage'
 import { el, Input, type Screens } from './interface/input'
@@ -65,6 +66,27 @@ async function main() {
     () => Math.atan(1 / view.camera.projectionMatrix.elements[0]),
     (x, y, touch) => pickGrip(g, view.camera, canvas.getBoundingClientRect(), x, y, touch),
   )
+  // Browsing a guardian never mutates the current Adventure or its save.
+  const characters = new Characters((id) => void sound.greeting(id, prefs.volume * 0.01))
+  const replaceWalk = el<HTMLDialogElement>('confirm')
+  const switchHero = el<HTMLSelectElement>('character')
+  let fromPicker: 'title' | 'pause' = 'title'
+  const systemMotion = matchMedia('(prefers-reduced-motion: reduce)')
+  switchHero.onchange = () => {
+    if (screen !== 'pause' || before !== 'game' || !g.actor.grounded || g.gesture) return
+    g.actor.id = switchHero.value === 'redwood' ? 'redwood' : 'cedar'
+    write()
+    dirty = true
+  }
+  function labelEntrance() {
+    const entry = el('begin')
+    entry.textContent = resume ? 'Continue' : 'New walk'
+    entry.setAttribute(
+      'aria-label',
+      resume ? 'Continue as ' + names[resume.hero === 'redwood' ? 'redwood' : 'cedar'] : 'New walk',
+    )
+    el('new-walk').hidden = !resume
+  }
   website.addEventListener('open', () => { menuFilm.setActive(false); sound.pause() })
   website.addEventListener('close', () => {
     menuFilm.setActive(screen === 'title')
@@ -101,6 +123,7 @@ async function main() {
     input.gestureMode = prefs.touchMode && !prefs.classicButtons
     input.guide = prefs.guide
     input.speed = prefs.look / 100
+    input.steady = prefs.steady
     sound.setMusicEnabled(prefs.music)
     sound.musicVolume(prefs.musicVolume * .01)
     sound.volume(prefs.volume * 0.01)
@@ -129,7 +152,7 @@ async function main() {
     }
   }
   function toggleSound() {
-    if (screen === 'title' && !titleSoundUnlocked) {
+    if ((screen === 'title' || (screen === 'guardian' && fromPicker === 'title')) && !titleSoundUnlocked) {
       titleSoundUnlocked = true
       // An explicit sound gesture can unmute. Begin never changes saved mute.
       if (!prefs.volume) prefs.volume = previousVolume
@@ -138,18 +161,23 @@ async function main() {
     if (prefs.volume) previousVolume = prefs.volume
     prefs.volume = prefs.volume ? 0 : previousVolume
     apply('volume')
-    if (screen === 'story' || screen === 'title') void enableSound()
+    if (screen === 'story' || screen === 'title' || (screen === 'guardian' && fromPicker === 'title' && titleSoundUnlocked)) void enableSound()
+    if (screen === 'guardian' && !prefs.volume) sound.pause()
   }
   function set(next: Screens) {
     input.reset()
     screen = next
     menuFilm.setActive(next === 'title')
-    if (next !== 'pause') sound.setScene(next)
+    if (next === 'title' || next === 'guardian') sound.setScene('title')
+    else if (next === 'story' || next === 'game') sound.setScene(next)
+    canvas.inert = screen !== 'game' && screen !== 'story'
+    el('story').classList.toggle('arriving', next === 'story' && !prefs.steady && !systemMotion.matches)
     // Pause, restart and practice visits can be separated by minutes.
     // Never count menu time as one slow game frame or show the old position.
     metricAt = frameCount = 0
     for (let [id, name] of [
       ['opening', 'title'],
+      ['guardians', 'guardian'],
       ['story', 'story'],
       ['hud', 'game'],
       ['rest', 'pause'],
@@ -171,7 +199,7 @@ async function main() {
     write()
   }
   function write() {
-    if (!g.story.started || contextLost) return
+    if (!g.story.started || contextLost || screen === 'guardian') return
     const state = g.snapshot()
     state.wildlife = view.wildlife.memory()
     lastSave = time
@@ -179,33 +207,76 @@ async function main() {
     if (!saves.write(state)) return
     resume = state
   }
-  function begin(fresh = false, bypass = false) {
-    if (!loaded) return
-    if (resume && !fresh) {
-      g = new Adventure(view.basin, resume)
-      view.setGame(g)
-      sound.attachGame(g)
-      view.wildlife.remember(resume.wildlife)
-      set('game')
-      hud.begin(time, false)
-    } else {
-      if (fresh) {
-        g = new Adventure(view.basin)
-        view.setGame(g)
-        sound.attachGame(g)
-        lastSave = -1
-        lastRevision = -1
-      }
-      opening = time
-      el('narration').textContent = intro[0]
-      set('story')
-      if (bypass) skip()
-    }
-    // Choose quiet story / persisted chapter music before beginning a decode.
+  function chooseGuardian() {
+    if (screen !== 'title' && screen !== 'pause') return
+    fromPicker = screen
+    set('guardian')
+    characters.show(fromPicker === 'pause' ? g.actor.id : resume?.hero === 'redwood' ? 'redwood' : 'cedar')
+  }
+  function backFromPicker() {
+    if (screen !== 'guardian') return
+    if (replaceWalk.open) replaceWalk.close()
+    characters.close()
+    sound.pause()
+    set(fromPicker)
+    if (fromPicker === 'title' && titleSoundUnlocked) void enableSound()
+    el(fromPicker === 'pause' ? 'restart' : resume ? 'new-walk' : 'begin').focus({ preventScroll: true })
+  }
+  replaceWalk.addEventListener('cancel', (e) => {
+    e.preventDefault()
+    replaceWalk.close()
+    el('guardian-begin').focus()
+  })
+  function startWalk() {
+    if (screen !== 'guardian') return
+    if (replaceWalk.open) replaceWalk.close()
+    const hero = characters.hero
+    characters.close()
+    g = new Adventure(view.basin, undefined, hero)
+    view.setGame(g)
+    sound.attachGame(g)
+    lastSave = lastRevision = -1
+    opening = time
+    el('narration').textContent = storyLine(0)
+    set('story')
     void enableSound()
     stamp = performance.now()
     remainder = 0
     updateCameraLabel()
+  }
+  function confirmWalk() {
+    if (screen !== 'guardian' || replaceWalk.open) return
+    if (!resume && !g.story.started) {
+      startWalk()
+      return
+    }
+    el('replace-title').textContent = 'Begin as ' + names[characters.hero] + '?'
+    el('replace-help').textContent = 'Starting at Rain Meadow will replace your current walk on this browser.'
+    el('reset').textContent = 'Start again'
+    replaceWalk.showModal()
+    el('keep').focus()
+  }
+  function enter() {
+    if (!loaded || screen !== 'title') return
+    if (!resume) {
+      chooseGuardian()
+      return
+    }
+    g = new Adventure(view.basin, resume)
+    view.setGame(g)
+    sound.attachGame(g)
+    view.wildlife.remember(resume.wildlife)
+    set('game')
+    void enableSound()
+    hud.begin(time, false)
+    stamp = performance.now()
+    remainder = 0
+    updateCameraLabel()
+  }
+  function storyLine(i: number) {
+    return i === 2
+      ? 'I’m ' + names[g.actor.id] + '. The rain is back, but my family’s roots are still dry.'
+      : intro[i]
   }
   function updateCameraLabel() {
     el('camera').setAttribute('aria-label', g.view.first ? 'Third person' : 'First person')
@@ -228,12 +299,6 @@ async function main() {
       el(id).setAttribute('aria-pressed', String(on))
     }
   }
-  function confirm(open: boolean) {
-    el('confirm').hidden = !open
-    el('rest-content').hidden = open
-    el('pause-heading').textContent = open ? 'A new walk' : before === 'title' ? 'Before you go' : 'Rest here'
-    if (open) el('keep').focus()
-  }
   function pause() {
     reportDisplay()
     if (screen === 'pause') return
@@ -242,6 +307,11 @@ async function main() {
     set('pause')
     sound.pause()
     const title = before === 'title'
+    el('change-hero').hidden = before !== 'game'
+    switchHero.value = g.actor.id
+    const swap = before === 'game' && g.actor.grounded && !g.gesture
+    el<HTMLSelectElement>('character').disabled = !swap
+    el('character-label').textContent = swap ? 'Character' : 'Character · change on landing'
     el('rest-goal').hidden = title
     el('resume').textContent = title ? 'Back' : 'Resume'
     el('rest-place').textContent = location(g.actor)
@@ -249,22 +319,17 @@ async function main() {
       g.aim?.hint ?? 'The water is back. The first seed is safe. Walk wherever you like.'
     el('tidy').textContent = 'Restore scenery'
     el('tidy').hidden = !g.contacts.bodies.changed.size && !g.log.offset
-    el('return').textContent = g.done ? 'Return to Redwood' : 'Return to trail'
+    el('return').textContent = g.done ? 'Return to the grove' : 'Return to trail'
     el('recovery').hidden = title || before === 'story'
     el('save-status').textContent = saves.failed
       ? 'Progress lasts only until this tab closes.'
       : 'Progress saves in this browser. The grove waits for you.'
-    confirm(false)
+    el('pause-heading').textContent = title ? 'Before you go' : 'Rest here'
     changeTab(title)
     el('resume').focus({ preventScroll: true })
     el('panel').scrollTop = 0
   }
   function unpause() {
-    if (!el('confirm').hidden) {
-      confirm(false)
-      el('restart').focus()
-      return
-    }
     set(before)
     if (before !== 'title' || titleSoundUnlocked) void enableSound()
     stamp = performance.now()
@@ -285,16 +350,19 @@ async function main() {
       toggleSound()
       return true
     }
-    if (screen === 'title') {
+    if (screen === 'guardian') {
       if (code === 'Escape') {
-        pause()
-        return true
+        if (replaceWalk.open) {
+          replaceWalk.close()
+          el('guardian-begin').focus()
+        } else backFromPicker()
       }
-      if (code === 'Enter' || code === 'Space') {
-        begin()
-        return true
-      }
-      begin(false, true)
+      return true
+    }
+    if (screen === 'title') {
+      if (code === 'Escape') pause()
+      else if (code === 'Enter' || code === 'Space') enter()
+      return true
     } else if (screen === 'story') {
       skip()
       if (code === 'Escape' || code === 'Enter') return true
@@ -319,7 +387,11 @@ async function main() {
     return false
   }
   const acts: Record<string, () => void> = {
-    begin: () => begin(),
+    begin: enter,
+    'new-walk': chooseGuardian,
+    'guardian-back': backFromPicker,
+    'guardian-begin': confirmWalk,
+    'guardian-audio': toggleSound,
     skip,
     menu: pause,
     options: pause,
@@ -348,12 +420,11 @@ async function main() {
       write()
       unpause()
     },
-    restart: () => confirm(true),
-    keep: () => {
-      confirm(false)
-      el('restart').focus()
+    restart: chooseGuardian,
+    keep: backFromPicker,
+    reset: () => {
+      if (replaceWalk.open) startWalk()
     },
-    reset: () => begin(true),
   }
   for (let [id, fn] of Object.entries(acts))
     input.bindAction(el(id), () => {
@@ -362,10 +433,13 @@ async function main() {
       if (screen === 'game') canvas.focus({ preventScroll: true })
     })
   document.addEventListener('keydown', (e) => {
-    if (website.open || e.code !== 'Tab' || screen !== 'pause') return
-    const list = Array.from(el('rest').querySelectorAll<HTMLElement>('button,select,input,summary')).filter(
-      (e) => !!e.offsetWidth,
-    )
+    if (website.open || e.code !== 'Tab' || (screen !== 'pause' && screen !== 'guardian') || replaceWalk.open)
+      return
+    const list = Array.from(
+      el(screen === 'guardian' ? 'guardians' : 'rest').querySelectorAll<HTMLElement>(
+        'button,select,input,summary',
+      ),
+    ).filter((e) => !!e.offsetWidth && e.tabIndex >= 0 && !e.matches(':disabled'))
     if (document.activeElement === list[0] && e.shiftKey) {
       e.preventDefault()
       list.at(-1)?.focus()
@@ -381,9 +455,9 @@ async function main() {
   })
   window.addEventListener('pagehide', write)
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && screen === 'title') sound.pause()
-    else if (!document.hidden && !website.open && screen === 'title' && titleSoundUnlocked) void enableSound()
-    if (document.hidden && screen !== 'title' && screen !== 'pause') pause()
+    if (document.hidden && (screen === 'title' || screen === 'guardian')) sound.pause()
+    else if (!document.hidden && !website.open && titleSoundUnlocked && (screen === 'title' || (screen === 'guardian' && fromPicker === 'title'))) void enableSound()
+    if (document.hidden && (screen === 'game' || screen === 'story')) pause()
     stamp = performance.now()
     metricAt = frameCount = 0
     budget.resume()
@@ -420,27 +494,34 @@ async function main() {
       return
     }
     const dt = Math.min(0.32, elapsed)
+    if (screen === 'guardian') {
+      // Hold the last landscape frame. The picker updates only the two rigs.
+      characters.draw(now * 0.001, prefs.steady || systemMotion.matches, view.lightOnly)
+      requestAnimationFrame(frame)
+      return
+    }
     if (screen !== 'pause') time += Math.min(1, elapsed)
     if (screen === 'story') {
       sound.intro(time - opening)
       const line = Math.floor((time - opening) / 3)
       if (line >= intro.length) skip()
-      else if (el('narration').textContent !== intro[line]) el('narration').textContent = intro[line]
+      else if (el('narration').textContent !== storyLine(line)) el('narration').textContent = storyLine(line)
     }
     if (screen === 'game') {
       // A late frame must not retroactively apply a fresh input for most
       // of a second. Bound catch-up and keep the 60 Hz solver step.
       remainder += Math.min(8 * STEP, elapsed)
       while (remainder >= STEP - 1e-9) {
-        g.tick({ route: 'solo', actor: 'cedar', intent: input.sample(g) })
+        g.tick({ route: 'solo', actor: g.actor.id, intent: input.sample(g) })
         view.cedar.roots.step(g)
         view.wildlife.listen(g, STEP)
         remainder -= STEP
       }
       const feedback = g.drain()
       sound.progress(g, feedback)
-      for (const { kind, at } of feedback) {
-        sound.cue(kind, g.water && g.actor.y < 0.05, at)
+      for (const event of feedback) {
+        const { kind } = event
+        sound.cue(event, g)
         if (prefs.haptics && prefs.touchMode && (kind === 'grip' || kind === 'catch')) {
           try {
             navigator.vibrate?.(kind === 'grip' ? 14 : 9)
@@ -478,7 +559,8 @@ async function main() {
     if (!loaded) {
       view.prepareTrail()
       el('boot').hidden = true
-      el('begin').textContent = resume ? 'Continue' : 'Begin'
+      labelEntrance()
+      canvas.inert = true
       el('begin').hidden = false
       loaded = true
       menuFilm.markReady()

@@ -1,4 +1,7 @@
-import { rest } from '../game/contracts'
+import { JumpGesture } from './jumpGesture'
+import { Finish, wheelTravel } from './branchInput'
+import { Orbit } from './orbit'
+import { STEP, rest } from '../game/contracts'
 import { clamp, wrap, direction, distance } from '../game/math'
 import type { Adventure } from '../game/adventure'
 import type { Drag } from './grip'
@@ -22,6 +25,7 @@ const supported = new Set([
   'KeyR',
   'KeyH',
   'KeyF',
+  'KeyT',
   'KeyV',
   'KeyM',
   'ArrowUp',
@@ -32,14 +36,23 @@ const supported = new Set([
   'Escape',
   'Enter',
 ])
-export type Screens = 'title' | 'story' | 'game' | 'pause'
+export type Screens = 'title' | 'guardian' | 'story' | 'game' | 'pause'
 
 export class Input {
   gestureMode = false
   readonly gestures = new Gestures()
   held = new Set<string>()
   pressed = new Set<string>()
-  private drag?: { id: number; x: number; y: number; grip?: Drag; sampled?: boolean }
+  steady = false
+  private jumps = new JumpGesture()
+  private coast = new Orbit()
+  private game?: Adventure
+  private reel = 0
+  private click?: { at: number; x: number; y: number }
+  private selected?: { grip: Drag; x: number; y: number; sampled?: boolean }
+  private flick?: -1 | 1
+  private finish?: Finish
+  private drag?: { mouse?: boolean; id: number; x: number; y: number; grip?: Drag; sampled?: boolean }
   private hover?: { x: number; y: number; sampled?: boolean }
   private preview?: Drag
   private stick?: number
@@ -116,6 +129,7 @@ export class Input {
       if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.isComposing || !supported.has(e.code))
         return
       if (this.screen() === 'pause' && e.code !== 'Escape') return
+      if (this.screen() === 'guardian' && e.code !== 'Escape' && e.code !== 'KeyM') return
       if ((e.code === 'Enter' || e.code === 'Space') && e.target instanceof HTMLButtonElement) return
       e.preventDefault()
       if (e.repeat) return
@@ -126,6 +140,14 @@ export class Input {
       if (e.code === 'KeyC') {
         this.toggleSprint()
         return
+      }
+      if (e.code === 'KeyQ' || e.code === 'KeyE') {
+        const held = this.selected
+        this.selected = this.click = undefined
+        if (held && e.code === 'KeyE') {
+          this.pressed.add('KeyQ')
+          return
+        }
       }
       if (e.code === 'KeyE' && (this.drag?.grip || this.gestures.holding)) return
       if (e.code === 'KeyQ' && this.gestures.active) this.clearGesture()
@@ -147,7 +169,9 @@ export class Input {
       if (this.gestureMode && !this.drag?.grip && this.sameViewport()) return
       this.action = undefined
       // A rotated screen no longer has the original projected drag plane.
-      if (this.drag?.grip || this.gestures.active || this.stick !== undefined) this.reset()
+      this.coast.stop()
+      this.jumps.clear()
+      if (this.drag || this.selected || this.gestures.active || this.stick !== undefined || this.fingers.size) this.reset()
       else this.clearHover()
     })
     window.addEventListener('orientationchange', () => this.reset())
@@ -222,12 +246,16 @@ export class Input {
       }
     })
     canvas.addEventListener('pointerdown', (e) => {
+      this.coast.stop()
+      if (this.drag || e.pointerType !== 'touch') this.jumps.clear()
       if (this.drag || this.gestures.owner !== undefined) return
       if (e.pointerType === 'touch' && this.gestureMode && this.screen() === 'game') {
         this.beginGesture(e)
         return
       }
       if (this.gestures.active && (e.button === 0 || e.button === 2)) this.clearGesture()
+      const last = this.selected
+      this.selected = this.click = undefined
       if (e.button === 2 && e.pointerType === 'mouse' && this.screen() === 'game') {
         e.preventDefault()
         this.clearHover()
@@ -239,27 +267,44 @@ export class Input {
         canvas.focus({ preventScroll: true })
         return
       }
-      if (e.button !== 0 || this.screen() === 'title' || this.screen() === 'pause') return
+      if (
+        e.button !== 0 ||
+        this.screen() === 'title' ||
+        this.screen() === 'guardian' ||
+        this.screen() === 'pause'
+      )
+        return
       const grip =
         this.screen() === 'game' && !this.held.has('KeyE') && !this.fingers.has('KeyE')
           ? this.pick(e.clientX, e.clientY, e.pointerType === 'touch')
           : undefined
+      const playing = this.screen() === 'game'
       this.pointer()
+      if (!playing) return
       this.canvas.focus({ preventScroll: true })
       canvas.setPointerCapture(e.pointerId)
-      this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, grip }
+      if (grip) this.jumps.clear()
+      else if (e.pointerType === 'touch') this.jumps.start(e.clientX, e.clientY, e.timeStamp)
+      const mouse = e.pointerType === 'mouse' && !grip
+      if (mouse) this.coast.begin(e.timeStamp)
+      this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, grip, mouse }
       this.clearHover()
       if (grip) {
         // Preserve mouseup when the primary button is released first
         // in a chord. Touch uses pointer events alone.
         if (e.pointerType !== 'mouse') e.preventDefault()
+        if (e.pointerType === 'mouse' && !last && !this.game?.branch.caught)
+          this.click = { x: e.clientX, y: e.clientY, at: e.timeStamp }
+        this.flick = undefined
+        this.finish = new Finish()
+        this.finish.move(e.clientX, e.clientY, e.timeStamp)
         this.canvas.style.cursor = 'grabbing'
         this.yaw = this.pitch = 0
       }
     })
     canvas.addEventListener('pointermove', (e) => {
       if (this.gestures.owner === e.pointerId) {
-        this.pan(this.gestures.move(e.pointerId, e.clientX, e.clientY, this.gestureTime(e)))
+        this.moveGesture(e)
         return
       }
       if (!this.drag && e.pointerType === 'mouse' && !e.buttons && this.screen() === 'game')
@@ -269,12 +314,31 @@ export class Input {
         this.endDrag()
         return
       }
-      if (!this.drag.grip) {
-        this.yaw += (e.clientX - this.drag.x) * this.speed * (e.pointerType === 'touch' ? 0.0065 : 0.0043)
-        this.pitch -= (e.clientY - this.drag.y) * this.speed * 0.0038
+      const d = this.drag
+      if (e.pointerType === 'touch') this.jumps.move(e.clientX, e.clientY)
+      const apply = (p: PointerEvent) => {
+        if (d.grip) {
+          if (this.click && Math.hypot(this.click.x - p.clientX, this.click.y - p.clientY) > 3)
+            this.click = undefined
+          this.finish?.move(p.clientX, p.clientY, p.timeStamp)
+        } else {
+          const locked = document.pointerLockElement === canvas && e.pointerType === 'mouse'
+          const x = locked ? p.movementX : p.clientX - d.x
+          const y = locked ? p.movementY : p.clientY - d.y
+          const yaw = x * this.speed * (e.pointerType === 'touch' ? 0.0065 : 0.0043)
+          const pitch = -y * this.speed * 0.0038
+          this.yaw += yaw
+          this.pitch += pitch
+          if (d.mouse && !this.steady && !locked) this.coast.move(yaw, pitch, p.timeStamp)
+        }
+        d.x = p.clientX
+        d.y = p.clientY
       }
-      this.drag.x = e.clientX
-      this.drag.y = e.clientY
+      // A fast finish after a long hold can arrive in one pointermove.
+      // Preserve its timed samples, but move the object only on physics ticks.
+      const packets = (d.mouse || d.grip) && e.getCoalescedEvents?.()
+      if (packets && packets.length) packets.forEach(apply)
+      else apply(e)
     })
     canvas.addEventListener('pointerleave', () => {
       if (!this.drag) this.clearHover()
@@ -304,19 +368,62 @@ export class Input {
         }
         if (this.drag?.id === (e as PointerEvent).pointerId) {
           if (e.type === 'lostpointercapture') this.reset()
-          else this.endDrag()
+          else {
+            const p = e as PointerEvent
+            if (
+              e.type === 'pointerup' &&
+              p.pointerType === 'touch' &&
+              !this.drag.grip &&
+              this.jumps.finish(p.clientX, p.clientY, e.timeStamp)
+            )
+              this.jump = true
+            // A deliberate mouse click can arrive entirely between frames.
+            // Keep its original hit, never a new ray cast at the next frame.
+            // Any drag, wheel input, cancellation or long hold releases normally.
+            if (
+              e.type === 'pointerup' &&
+              this.click &&
+              this.drag.grip &&
+              !p.buttons &&
+              e.timeStamp - this.click.at >= 0 &&
+              e.timeStamp - this.click.at <= 185 &&
+              Math.hypot(this.click.x - p.clientX, this.click.y - p.clientY) <= 3
+            ) {
+              this.selected = {
+                grip: this.drag.grip,
+                x: this.click.x,
+                y: this.click.y,
+                sampled: this.drag.sampled,
+              }
+            }
+            if (e.type === 'pointerup' && this.drag.grip && this.game?.branch.caught)
+              this.flick = this.finish?.release(e.timeStamp)
+            if (e.type === 'pointerup' && this.drag.mouse && !this.steady) this.coast.release(e.timeStamp)
+            else this.coast.stop()
+            this.endDrag()
+          }
         }
       })
     }
     canvas.addEventListener(
       'wheel',
       (e) => {
-        if (this.screen() !== 'game') return
+        if (this.screen() !== 'game' || e.ctrlKey || e.metaKey || !e.deltaY) return
+        this.click = undefined
+        const b = this.game?.branch
+        const moving =
+          b?.target?.anchor?.h.mass &&
+          b.caught &&
+          (b.direct
+            ? (this.drag?.grip ?? this.selected?.grip)?.target?.id === b.target.id || this.gestures.holding
+            : this.gripRelease !== 'hold')
         e.preventDefault()
-        if (!this.drag?.grip && !this.gestures.active) {
-          this.clearHover()
-          this.zoom(e.deltaY * 0.00072)
-        }
+        this.clearHover()
+        this.coast.stop()
+        if (moving) {
+          this.reel = clamp(this.reel + wheelTravel(e), -6, 6)
+          this.yaw = this.pitch = 0
+        } else if (!this.drag?.grip && !this.gestures.active) this.zoom(e.deltaY * 0.00072)
       },
       { passive: false },
     )
@@ -352,7 +459,7 @@ export class Input {
     window.addEventListener('pointermove', (e) => {
       if (e.pointerId === this.stick && e.target !== control) adjust(e)
       if (e.pointerId === this.gestures.owner && e.target !== canvas)
-        this.pan(this.gestures.move(e.pointerId, e.clientX, e.clientY, this.gestureTime(e)))
+        this.moveGesture(e)
     })
     window.addEventListener('pointerup', (e) => {
       if (e.pointerId === this.stick) this.release()
@@ -374,6 +481,7 @@ export class Input {
         if (this.screen() !== 'game' || e.button !== 0 || this.fingers.has(code)) return
         if (code === 'KeyE' && this.drag?.grip) return
         if (code === 'KeyE') this.startPress(e)
+        this.jumps.clear()
         this.fingers.set(code, e.pointerId)
         button.setPointerCapture(e.pointerId)
         button.classList.add('pressed')
@@ -470,6 +578,9 @@ export class Input {
       })
     )
       return
+    this.selected = this.click = undefined
+    this.coast.stop()
+    this.jumps.clear()
     this.clearHover()
     this.canvas.focus({ preventScroll: true })
     try {
@@ -484,6 +595,18 @@ export class Input {
     this.yaw += delta.dx * this.speed * 0.0065
     this.pitch -= delta.dy * this.speed * 0.0038
   }
+  private moveGesture(e: PointerEvent) {
+    // Hybrid browsers batch the fast end of a touch stroke just as they
+    // batch mouse moves. Preserve its timing in both captured and fallback
+    // delivery, without using the delayed dispatch time as stroke speed.
+    this.gestureTime(e)
+    const packets = e.getCoalescedEvents?.()
+    for (const p of packets?.length ? packets : [e])
+      this.pan(this.gestures.move(e.pointerId, p.clientX, p.clientY, p.timeStamp))
+    const last = packets?.at(-1)
+    if (last && (last.timeStamp !== e.timeStamp || last.clientX !== e.clientX || last.clientY !== e.clientY))
+      this.pan(this.gestures.move(e.pointerId, e.clientX, e.clientY, e.timeStamp))
+  }
   private clearGesture() {
     const id = this.gestures.owner
     this.gestures.clear()
@@ -495,6 +618,9 @@ export class Input {
   }
   private endDrag() {
     const id = this.drag?.id
+    this.finish = undefined
+    this.click = undefined
+    this.reel = 0
     this.drag = undefined
     this.clearHover()
     if (id !== undefined && this.canvas.hasPointerCapture(id)) this.canvas.releasePointerCapture(id)
@@ -504,8 +630,9 @@ export class Input {
     // A collision or an exhausted reach can end a hold before pointerup.
     // Let go of the capture without converting that finger into a camera.
     if (this.drag?.sampled && !g.branch.direct) this.endDrag()
+    if (this.selected?.sampled && !g.branch.direct) this.selected = undefined
     if (this.gestures.active) return this.gestures.preview
-    if (this.drag || !this.hover) return
+    if (this.selected || this.drag || !this.hover) return
     if (g.branch.busy || Math.hypot(g.actor.vx, g.actor.vz) > 0.1) {
       this.clearHover()
       return
@@ -564,9 +691,12 @@ export class Input {
     }
     this.action = undefined
     if (!keepDirection) this.touchViewport = undefined
+    this.jumps.clear()
+    this.coast.stop()
     this.endDrag()
     this.clearGesture()
-    this.mouseGrip = undefined
+    this.selected = undefined
+    this.mouseGrip = this.flick = this.game = undefined
     this.gripTime = this.gripRelease = undefined
     this.reachRestart = false
     this.fingers.clear()
@@ -578,18 +708,20 @@ export class Input {
     document.querySelectorAll('.pressed').forEach((b) => b.classList.remove('pressed'))
   }
   face(game: Adventure) {
-    if (this.drag?.grip || this.gestures.active) return
+    if (this.drag?.grip || this.selected || this.gestures.active) return
     this.clearHover()
+    this.coast.stop()
     const target = game.aim
     if (target) game.view.yaw = direction(game.actor, game.waypoint(target))
     game.view.pitch = game.view.first ? -0.11 : -0.22
   }
   sample(game: Adventure) {
+    this.game = game
     // A platform can revoke pending capture before the very first move.
     // In that case there may be no lostpointercapture event to listen for.
-    if (this.drag?.grip && !this.canvas.hasPointerCapture(this.drag.id)) this.reset()
-    const owner = this.gestures.owner
-    if (owner !== undefined && !this.canvas.hasPointerCapture(owner)) this.reset()
+    if (this.drag && !this.canvas.hasPointerCapture(this.drag.id)) this.reset()
+    const gestureOwner = this.gestures.owner
+    if (gestureOwner !== undefined && !this.canvas.hasPointerCapture(gestureOwner)) this.reset()
     if (this.stick !== undefined && !el('stick').hasPointerCapture(this.stick)) this.reset()
     const active = (c: string) => this.held.has(c) || this.pressed.has(c) || this.fingers.has(c)
     const pair = (p: string, n: string) => Number(active(p)) - Number(active(n))
@@ -598,12 +730,19 @@ export class Input {
     if (v.first) out.aimWidth = this.aimWidth()
     if (this.gestures.active)
       this.gestures.sample(game, out, performance.now() - this.dispatchDelay, out.aimWidth)
-    const grip = out.grip ?? this.drag?.grip?.sample(this.drag.x, this.drag.y)
-    if (grip && this.drag) this.drag.sampled = true
-    const dx = grip ? 0 : this.yaw + (pair('ArrowRight', 'ArrowLeft') * 1.83) / 60
-    if (!grip && (dx || this.pitch || pair('ArrowUp', 'ArrowDown'))) this.clearHover()
+    if (this.selected?.sampled && !game.branch.direct) this.selected = undefined
+    const owner = this.drag ?? this.selected
+    const grip = out.grip ?? owner?.grip?.sample(owner.x, owner.y)
+    if (owner && grip && !out.grip) owner.sampled = true
+    const arrows = pair('ArrowRight', 'ArrowLeft'),
+      tilt = pair('ArrowUp', 'ArrowDown')
+    if (arrows || tilt || grip || this.steady || this.mouseGrip !== undefined || this.gestures.active) this.coast.stop()
+    this.coast.step(STEP)
+    const dx = grip || this.reel ? 0 : this.yaw + arrows * 1.83 * STEP + this.coast.yaw
+    const dy = grip || this.reel ? 0 : this.pitch + tilt * 1.35 * STEP + this.coast.pitch
+    if (dx || dy) this.clearHover()
     v.yaw = wrap(v.yaw + dx)
-    if (!grip) v.pitch = clamp(v.pitch + this.pitch + (pair('ArrowUp', 'ArrowDown') * 1.35) / 60, -1.14, 1.05)
+    v.pitch = clamp(v.pitch + dy, -1.14, 1.05)
     const side = this.x + pair('KeyD', 'KeyA')
     const ahead = -this.z + pair('KeyW', 'KeyS')
     if (
@@ -615,6 +754,7 @@ export class Input {
       !grip &&
       this.gestures.owner === undefined &&
       !dx &&
+      !dy &&
       game.aim
     ) {
       const target = game.aim
@@ -633,6 +773,11 @@ export class Input {
     }
     out.yaw = v.yaw
     if (grip) out.grip = grip
+    if (this.reel) out.reel = this.reel
+    this.reel = 0
+    if (this.pressed.has('KeyT')) out.toss = 0
+    else if (this.flick !== undefined) out.toss = this.flick
+    this.flick = undefined
     out.brace ||= active('KeyR')
     out.reach ||= active('KeyE') || this.mouseGrip !== undefined
     out.reachPressed ||= this.pressed.has('KeyE')
@@ -664,6 +809,7 @@ export class Input {
     this.hook = undefined
     out.plant = this.pressed.has('KeyP')
     out.jump ||= this.jump
+    if (out.jump) out.jumpPressed = true
     out.tap = this.tap
     this.jump = this.tap = false
     this.yaw = this.pitch = 0

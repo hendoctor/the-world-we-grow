@@ -84,7 +84,7 @@ export const cases = new Map(
     ],
     [
       'archroot',
-      'Redwood’s hollow',
+      'Old redwood hollow',
       'buttress/-1388/-529060/-1388/-529060',
       -1.38823,
       -525.86,
@@ -187,9 +187,9 @@ export const cases = new Map(
       'drag',
       false,
     ],
-    ['crown', 'Redwood’s hollow', 'stem/1572/-533820', -1.58923, -531.995, 1.0472, 0.52934, 'climb', false],
-    ['high', 'Redwood’s hollow', 'fork/8507/-591051', 6.97528, -589.55067, 0.5236, 0.61843, 'break', true],
-    ['beam', 'Redwood’s hollow', 'limb/-6276/-559627', -6.32599, -556.07097, 0, -0.43942, 'heavy', false],
+    ['crown', 'Old redwood hollow', 'stem/1572/-533820', -1.58923, -531.995, 1.0472, 0.52934, 'climb', false],
+    ['high', 'Old redwood hollow', 'fork/8507/-591051', 6.97528, -589.55067, 0.5236, 0.61843, 'break', true],
+    ['beam', 'Old redwood hollow', 'limb/-6276/-559627', -6.32599, -556.07097, 0, -0.43942, 'heavy', false],
     [
       'chain',
       'The windfall',

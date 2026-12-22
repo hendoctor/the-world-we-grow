@@ -1,8 +1,10 @@
 # The World We Grow
 
-[Play The World We Grow in your browser](https://the-world-we-grow.proud-toast-4182.chatgpt.site)
+[Play the released game in your browser](https://the-world-we-grow.rootedai.tech)
 
-Walk the creek as Cedar, a young tree trying to bring water back to the valley. Follow the sound of the stream, brace your roots to shift a log jam, then watch the current reach the ash clearing. Move quietly and the woodland animals may learn to let you come closer.
+The character selection and controls described below are available in this branch.
+
+Follow the creek as Cedar or Redwood. Bring water back to the valley, coax a fallen alder out from under a bridge and carry a winged seed to the grove. Move quietly and the woodland animals may learn to let you come closer.
 
 This repository contains the browser edition. It runs on WebGL 2 with TypeScript, Three.js, Rapier and Web Audio.
 
@@ -15,20 +17,28 @@ npm ci
 npm run dev
 ```
 
-Open the local address printed by Vite. Choose **Begin** for a new walk or **Continue** to pick up a saved one. Progress and settings stay in the current browser on that address. The live game and a local server use separate saves.
+Open the local address printed by Vite and choose **New walk**. In **Choose your guardian**, click, tap, swipe or use the arrow keys to select Cedar or Redwood. Choose **Begin** to enter the opening. **Back** and Escape leave your saved walk intact.
+
+With a checkpoint, **Continue** goes straight to the saved walk with its guardian. Starting over from the title or pause menu asks for confirmation after **Begin**. **Keep this walk** returns without replacing progress.
+
+Cedar has a short springy stride. Redwood takes longer steps and folds lower under the arch. Both have the same running speed, jump impulse, reach and leverage. You can switch in **Pause → Settings → Character** while standing on solid ground. The checkpoint stores your guardian. Walks saved before character selection open as Cedar. Saves stay in the current browser on that address.
 
 ## Controls
 
 | Action | Keyboard and mouse |
 | --- | --- |
-| Walk and look around | W A S D to move, drag open space or use arrow keys to look |
-| Move a loose object | Drag it with the left mouse button. Drag up to lift light pieces |
+| Walk | W A S D |
+| Look around | Drag open space or use the arrow keys. A fast drag glides briefly on release. Press again to stop it |
+| Move a loose object | Drag with the left mouse button. Drag up to lift light pieces. Click once to keep a grip |
+| Reel in or extend | Scroll up or down while holding a movable object. Otherwise the wheel zooms the camera |
+| Throw a light load | Flick sideways or press T |
 | Sprint | Hold Shift or toggle with C |
-| Jump, climb up or lift | Space |
+| Jump | Press Space, then press again in the air for a front flip |
+| Pull up or lift while gripping | Space |
 | Brace roots | Hold R |
 | Grab or grapple | E or right mouse button |
 | Push or pull while holding | W or S |
-| Release | Let go of the mouse button, tap E again or press Q |
+| Release | End a drag, click again, tap E again or press Q |
 | Plant a seed | P |
 | Switch camera | V |
 | Show the trail guide or face the goal | H or F |
@@ -51,7 +61,11 @@ For a quick move, drag a piece directly without a first tap and lift your finger
 
 **Pause → Controls** shows the gestures. **Settings → Classic action buttons** brings back Sprint, branch, roots and jump.
 
-At the first windfall, slide the log along the bank or jump over it. At the stone arch, stand on the bank and drag the end of the alder toward you. Cedar braces as you pull. Firm soil and a cone planted nearby give his roots more leverage. Moving the smaller stone changes the water around it. The passage opens once the timber is clear of the channel. You can also cross over the bridge.
+Double-tap again in the air for the forward flip. Classic action buttons remain available, including a separate jump press for each leap and flip.
+
+A jump needs a fresh press. Holding a button never spends a second jump. Climbing and lifting keep their usual controls, and planted roots hold you in place. The creek bed supports a jump. The low vault under the bridge leaves too little room for a flip.
+
+At the first windfall, slide the log along the bank or jump over it. At the stone arch, stand on the bank and drag the end of the alder toward you. Your roots brace as you pull. Firm soil and a cone planted nearby with P give you more leverage. Moving the smaller stone changes the water around it. The passage opens once the timber is clear of the channel. You can also cross over the bridge.
 
 Open **Settings** to adjust sound, captions, camera movement, text size and rendering detail.
 
@@ -70,9 +84,18 @@ The tests exercise movement, water, wildlife, saves and traversal. The build typ
 - [The chapter](src/game/chapter.json) defines the creek story and its objectives.
 - [Game logic](src/game) handles movement, interactions, water and saved progress.
 - [The world](src/world) and [wildlife](src/wildlife) define the landscape and its residents.
-- [The engine](src/engine) renders the valley and synthesizes its sounds.
+- [Character proportions](src/game/body.ts) and [articulated figures](src/actors/figure.ts) connect foot contact, hand position and locomotion to the simulation.
+- [The engine](src/engine) renders the valley. [Sound design](src/engine/palette.ts) defines the takes, and [event routing](src/engine/foley.ts) chooses them at contact.
 - [The interface](src/interface) handles controls, settings and the RootedAI website dialog.
 - [Tests](tests) include short gameplay scenarios and regression checks.
+
+## Using the characters in a scene
+
+For a distant figure, create `new Figure(hero, false, materials.bark)` from [figure.ts](src/actors/figure.ts). Use `'cedar'` or `'redwood'`. The third argument shares the landscape lighting. Omit it for a self-lit portrait. Add `figure.group` to a parent group and move that parent to frame the shot. The pose controls the inner group.
+
+For a neutral starting pose, use a fresh `new Adventure(basin, undefined, hero)` and call `figure.pose(seconds, dt, steady, game, (x, z) => game.contacts.ground(x, z))`. No save or gameplay tick is needed. Calling `pose` without a game gives the character selector pose instead. Remove the group, call `figure.dispose()` and dispose the temporary world's `game.contacts.bodies` after use.
+
+The game drains feedback once in [main.ts](src/main.ts). [Soundscape](src/engine/sound.ts) owns branch contact, voices, terrain, wet landings and brush. Music can observe the same story transitions through a separate gain node. Replace any corresponding legacy reward tones when adding musical cues and keep a single source for each physical impact.
 
 ## Credits and rights
 

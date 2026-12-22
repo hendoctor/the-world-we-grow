@@ -19,6 +19,17 @@ export class LiveWood {
     const knots = radii.map((_, i) => v(0, i * 0.2, 0))
     const seed = base * 0.43
     this.batch.limb(knots, radii, color, sides, seed % 1, 0, 0.52)
+    // The live arm and its fine tips carry pale, freshly exposed grain.
+    // Negative Y marks spring growth for the figure's bark shader.
+    for (let k = base; k < this.batch.count; k++) {
+      const along = Math.floor((k - base) / (sides + 1)) / (radii.length - 1)
+      this.batch.aux[k * 4] = 1
+      if (soil) this.batch.aux[k * 4 + 1] = -2
+      else {
+        this.batch.aux[k * 4 + 1] = -1
+        this.batch.aux[k * 4 + 2] = (buds ? 0.32 : 0.13) + along * 0.19
+      }
+    }
     // The lower root fibres remain earth-stained as they bend and lift.
     if (soil)
       for (let k = base; k < this.batch.count; k++) {
