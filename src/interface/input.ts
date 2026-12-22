@@ -1,3 +1,4 @@
+import { Finish, wheelTravel } from './branchInput'
 import { Orbit } from './orbit'
 import { STEP, rest } from '../game/contracts'
 import { clamp, wrap, direction, distance } from '../game/math'
@@ -22,6 +23,7 @@ const supported = new Set([
   'KeyR',
   'KeyH',
   'KeyF',
+  'KeyT',
   'KeyV',
   'KeyM',
   'ArrowUp',
@@ -39,6 +41,10 @@ export class Input {
   pressed = new Set<string>()
   steady = false
   private coast = new Orbit()
+  private game?: Adventure
+  private reel = 0
+  private flick?: -1 | 1
+  private finish?: Finish
   private drag?: { mouse?: boolean; id: number; x: number; y: number; grip?: Drag; sampled?: boolean }
   private hover?: { x: number; y: number; sampled?: boolean }
   private preview?: Drag
@@ -219,6 +225,9 @@ export class Input {
         // Preserve mouseup when the primary button is released first
         // in a chord. Touch uses pointer events alone.
         if (e.pointerType !== 'mouse') e.preventDefault()
+        this.flick = undefined
+        this.finish = new Finish()
+        this.finish.move(e.clientX, e.clientY, e.timeStamp)
         this.canvas.style.cursor = 'grabbing'
         this.yaw = this.pitch = 0
       }
@@ -232,6 +241,7 @@ export class Input {
         return
       }
       const d = this.drag
+      if (d.grip) this.finish?.move(e.clientX, e.clientY, e.timeStamp)
       const apply = (p: PointerEvent) => {
         if (!d.grip) {
           const locked = document.pointerLockElement === canvas && e.pointerType === 'mouse'
@@ -263,6 +273,8 @@ export class Input {
         if (this.drag?.id === (e as PointerEvent).pointerId) {
           if (e.type === 'lostpointercapture') this.reset()
           else {
+            if (e.type === 'pointerup' && this.drag.grip && this.game?.branch.caught)
+              this.flick = this.finish?.release(e.timeStamp)
             if (e.type === 'pointerup' && this.drag.mouse && !this.steady)
               this.coast.release(e.timeStamp)
             else this.coast.stop()
@@ -274,13 +286,18 @@ export class Input {
     canvas.addEventListener(
       'wheel',
       (e) => {
-        if (this.screen() !== 'game') return
+        if (this.screen() !== 'game' || e.ctrlKey || e.metaKey || !e.deltaY) return
+        const b = this.game?.branch
+        const moving = b?.target?.anchor?.h.mass &&
+          (b.direct ? this.drag?.grip?.target.id === b.target.id : b.caught)
+        const picking = this.drag?.grip?.target?.anchor?.h.mass && !this.drag.sampled
         e.preventDefault()
-        if (!this.drag?.grip) {
-          this.clearHover()
-          this.coast.stop()
-          this.zoom(e.deltaY * 0.00072)
-        }
+        this.clearHover()
+        this.coast.stop()
+        if (moving || picking) {
+          this.reel = clamp(this.reel + wheelTravel(e), -6, 6)
+          this.yaw = this.pitch = 0
+        } else this.zoom(e.deltaY * 0.00072)
       },
       { passive: false },
     )
@@ -350,6 +367,8 @@ export class Input {
   }
   private endDrag() {
     const id = this.drag?.id
+    this.finish = undefined
+    this.reel = 0
     this.drag = undefined
     this.clearHover()
     if (id !== undefined && this.canvas.hasPointerCapture(id)) this.canvas.releasePointerCapture(id)
@@ -413,7 +432,7 @@ export class Input {
     }
     this.coast.stop()
     this.endDrag()
-    this.mouseGrip = undefined
+    this.mouseGrip = this.flick = this.game = undefined
     this.gripTime = this.gripRelease = undefined
     this.reachRestart = false
     this.fingers.clear()
@@ -433,6 +452,7 @@ export class Input {
     game.view.pitch = game.view.first ? -0.11 : -0.22
   }
   sample(game: Adventure) {
+    this.game = game
     // A platform can revoke pending capture before the very first move.
     // In that case there may be no lostpointercapture event to listen for.
     if (this.drag && !this.canvas.hasPointerCapture(this.drag.id)) this.reset()
@@ -444,8 +464,8 @@ export class Input {
     const arrows = pair('ArrowRight', 'ArrowLeft'), tilt = pair('ArrowUp', 'ArrowDown')
     if (arrows || tilt || grip || this.steady || this.mouseGrip !== undefined) this.coast.stop()
     this.coast.step(STEP)
-    const dx = grip ? 0 : this.yaw + arrows * 1.83 * STEP + this.coast.yaw
-    const dy = grip ? 0 : this.pitch + tilt * 1.35 * STEP + this.coast.pitch
+    const dx = grip || this.reel ? 0 : this.yaw + arrows * 1.83 * STEP + this.coast.yaw
+    const dy = grip || this.reel ? 0 : this.pitch + tilt * 1.35 * STEP + this.coast.pitch
     if (dx || dy) this.clearHover()
     v.yaw = wrap(v.yaw + dx)
     v.pitch = clamp(v.pitch + dy, -1.14, 1.05)
@@ -478,6 +498,11 @@ export class Input {
     }
     out.yaw = v.yaw
     if (grip) out.grip = grip
+    if (this.reel) out.reel = this.reel
+    this.reel = 0
+    if (this.pressed.has('KeyT')) out.toss = 0
+    else if (this.flick !== undefined) out.toss = this.flick
+    this.flick = undefined
     out.brace = active('KeyR')
     out.reach = active('KeyE') || this.mouseGrip !== undefined
     out.reachPressed = this.pressed.has('KeyE')

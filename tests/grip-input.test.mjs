@@ -45,12 +45,13 @@ function setup(t) {
   const game = { view: { yaw: 0, pitch: 0, first: false }, branch: {} }
   const canvas = control('scene')
   const noop = () => {}
+  let zoom = 0
   const input = new Input(
     canvas,
     () => 'game',
     () => false,
     noop,
-    noop,
+    (k) => zoom += k,
     noop,
     () => 1,
     (x, y) => {
@@ -77,7 +78,7 @@ function setup(t) {
       buttons: mouse ? 1 : 0,
     })
   }
-  return { input, game, canvas, stick: control('stick'), sample: () => input.sample(game), post, point }
+  return { input, game, canvas, zoom: () => zoom, stick: control('stick'), sample: () => input.sample(game), post, point }
 }
 
 test('a thumb can steer during a grip, and only the owner can move or release the piece', (t) => {
@@ -195,4 +196,26 @@ test('fine moves, steady view, interrupted drags and touch never coast', (t) => 
     assert(game.view.pitch <= 1.05)
     at += 250
   }
+})
+
+test('wheel ownership follows a live movable target and never survives release or cancellation', (t) => {
+  const {canvas, game, post, sample, zoom} = setup(t)
+  sample()
+  const wheel = (deltaY, deltaMode=0) => post(canvas,'wheel',{deltaY,deltaMode})
+  wheel(100)
+  assert(Math.abs(zoom() - 0.072) < 1e-9)
+  game.branch = {caught:true, target:{anchor:{h:{mass:10}}}}
+  wheel(-1,1)
+  assert.equal(sample().reel, -32 * 0.0048)
+  assert.equal(sample().reel, undefined)
+  wheel(0.5)
+  assert.equal(sample().reel, 0.0024)
+  wheel(1000,2)
+  assert.equal(sample().reel, 1.6)
+  wheel(-150)
+  post(window, 'blur')
+  game.branch = {}
+  assert(!sample().reel)
+  wheel(-100)
+  assert.equal(zoom(),0)
 })

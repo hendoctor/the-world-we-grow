@@ -31,6 +31,7 @@ const phrase = {
   tumble: 'Wood rolls to a stop.',
   'reach-out': 'Needles brush past.',
   catch: 'A fork catches with a soft creak.',
+  throw: 'A light load flies free.',
   miss: 'The twig brushes the air.',
   land: 'Roots touch down.',
   tug: 'A branch bends under tension.',
@@ -450,7 +451,7 @@ export class Hud {
       if (branch.direct && state !== 'unavailable') {
         // Finger ownership, the closing fork and root pose carry the
         // ordinary gesture. Explain resistance only when it persists.
-        tip = ''
+        tip = guide && caught && !touch ? (hasLift ? 'Scroll for reach · T to throw' : 'Scroll for reach') : ''
         if (state === 'stuck') {
           if (!pulling) tip = 'Stand still to brace your roots'
           else if (h.lodged && !moved)

@@ -20,10 +20,10 @@ import { worldMotion } from './worldMotion'
 import { START, REGION, onPath } from '../world/basin'
 import { Branch } from './grapple'
 import { Contacts } from './contacts'
-import { Traverse, rootForDrag, type MovementSound } from './traversal'
+import { Traverse, liftLimit, rootForDrag, type MovementSound } from './traversal'
 import { type Change, type Disturbance } from './dynamics'
 
-export type Cue = Disturbance | MovementSound | Effect | Footfall | Verb | 'intro-done' | 'bloom'
+export type Cue = Disturbance | MovementSound | Effect | Footfall | Verb | 'intro-done' | 'bloom' | 'throw'
 export interface Snapshot {
   chapter: Save
   mask: number
@@ -276,6 +276,13 @@ export class Adventure {
     const riding = !!this.branch.target?.anchor
     const dynamics = this.contacts.bodies
     const dirty = dynamics.revision
+    const prop = this.branch.target?.anchor?.h
+    if (input.toss !== undefined && !input.cancelReach && !input.grip?.start &&
+        prop?.mass && prop.mass <= liftLimit(this.actor) && this.branch.caught &&
+        dynamics.throwPiece(prop, this.view.yaw, input.toss)) {
+      this.branch.cancel()
+      this.cue('throw')
+    }
     this.branch.step(this, input, newReach || input.hook !== undefined)
     this.wasBrace = input.brace
     this.wasReach = input.reach

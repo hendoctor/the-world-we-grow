@@ -39,7 +39,8 @@ export function rootForDrag(g: Adventure, input: Intent) {
   if (!input.grip || !g.branch.direct || Math.hypot(input.move.x, input.move.z) > 0.1) return false
   if (!h) return g.branch.direct.roll !== undefined && g.branch.direct.moved
   const loose = h.kind === 'drift' || g.contacts.bodies.changed.has(h.id)
-  return resistance(h, loose) > 215 && Math.hypot(input.grip.offset.x, input.grip.offset.z) > 0.06
+  const offset = g.branch.dragOffset(input)!
+  return resistance(h, loose) > 215 && Math.hypot(offset.x, offset.z) > 0.06
 }
 
 function dragGoal(a: Actor, h: Hold, start: Point, offset: Point, carry: boolean) {
@@ -174,7 +175,7 @@ export class Traverse {
     const start = g.branch.direct
     // Walk a loose load with the stick or keyboard. The pointer controls
     // the reach relative to that walk, never the camera or Cedar's feet.
-    const drag = input.grip?.offset
+    const drag = g.branch.dragOffset(input)
     const offset = start &&
       drag && {
         x: drag.x + a.x - start.from.x,
@@ -251,7 +252,8 @@ export class Traverse {
     const push = ahead > 0.29 && !this.lifted
     const dir = forward(g.view.yaw),
       side = perp(dir)
-    const desired = this.lifted ? 1.68 : push ? 4.95 : pulling || ahead < -0.25 ? 1.07 : 1.47
+    const desired = g.branch.distanceGoal ??
+      (this.lifted ? 1.68 : push ? 4.95 : pulling || ahead < -0.25 ? 1.07 : 1.47)
     this.reel = approach(this.reel, desired, STEP * (push ? 4.6 : 3.25))
     const p = add(add(a, dir, this.reel), side, sideInput(input) * (pulling ? 1.7 : 0.21))
     const goal = {

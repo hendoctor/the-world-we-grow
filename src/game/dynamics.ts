@@ -675,6 +675,24 @@ export class Dynamics {
     live.age = live.quiet = 0
     return true
   }
+  /** Let go with a bounded impulse. Never wake an untouched joint, fling
+   * the lodged span or replace the solver's collision path. */
+  throwPiece(h: Hold, yaw: number, side: number) {
+    const live = this.active.get(h.id)
+    if (!live || !Number.isFinite(yaw + side)) return false
+    const angle = yaw + clamp(side, -1, 1) * 1.1
+    const body = live.body
+    const speed = clamp(6.35 - h.mass * 0.084, 4, 6)
+    const v = body.linvel()
+    const aim = { x: Math.sin(angle) * speed, y: 3.1, z: -Math.cos(angle) * speed }
+    const change = delta(aim, v)
+    live.placed = false
+    live.age = live.quiet = 0
+    body.setLinearDamping(0.57)
+    body.setAngularDamping(1.45)
+    body.applyImpulse(norm(change, h.mass * Math.min(1, 7 / Math.max(length(change), 0.001))), true)
+    return true
+  }
   /** Passive contact uses the same release, links and journal as a branch.
    * The player collider handles contact after the first impulse. */
   touch(a: Actor, h: Hold, c: Contact) {

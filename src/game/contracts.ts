@@ -24,6 +24,10 @@ export interface Intent {
   /** Pressing a projected fork supplies its id. Simulation rechecks the target. */
   hook?: number
   grip?: Grip
+  /** One signed wheel travel in metres, consumed at the next fixed tick. */
+  reel?: number
+  /** Zero throws forward. A sideways finish can throw left or right. */
+  toss?: -1 | 0 | 1
   /** Live horizontal camera half-angle in first person. Never saved. */
   aimWidth?: number
   cancelReach?: boolean
