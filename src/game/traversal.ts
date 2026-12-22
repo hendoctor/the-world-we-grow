@@ -294,6 +294,8 @@ export class Traverse {
     a.grip = 0
     a.extension = g.branch.extension
     a.sprinting = a.braking = false
+    a.plants = undefined
+    a.launchY = undefined
     a.grounded = false
     a.coyote = a.jumpBuffer = a.impact = 0
     a.jumps = a.flightTime = a.flip = 0

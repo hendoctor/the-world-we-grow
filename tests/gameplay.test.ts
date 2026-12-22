@@ -40,10 +40,12 @@ test('sprint is directional, bounded, stops within thirty centimetres and uses t
   for (const move of [forward, { x: 1, z: -1 }, { x: -1, z: 0 }]) {
     const g = play()
     let last = 0
-    for (let i = 1; i <= 18; i++) {
+    for (let i = 1; i <= 26; i++) {
       step(g, 1, { move, sprint: true })
-      if (i < 6) assert(pace(g) > last && pace(g) < top)
+      if (last < top - 1e-8) assert(pace(g) > last)
       else assert(Math.abs(pace(g) - top) < 1e-8)
+      assert(pace(g) <= top + 1e-8)
+      if (i <= 15) assert(pace(g) < top)
       assert.equal(g.actor.y, floor(g.actor.x, g.actor.z))
       last = pace(g)
     }
@@ -55,7 +57,7 @@ test('sprint is directional, bounded, stops within thirty centimetres and uses t
   }
   const wet = play(atCreek(25))
   // Sample the water before reaching the next shoal at the new speed.
-  step(wet, 14, { move: forward, sprint: true })
+  step(wet, 21, { move: forward, sprint: true })
   assert(Math.abs(pace(wet) - top * 0.77) < 1e-8)
   const g = play()
   step(g, 22, { sprint: true, move: forward })

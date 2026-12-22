@@ -1,6 +1,6 @@
-import { body, builds, stride } from './body'
+import { body, builds, gaitAt, jogSpeed, placeFeet, sprintScale, wadingScale } from './body'
 import type { Hero } from './contracts'
-import { nearBridge, soffit, trunkHeight, vaultNormal } from './bridge'
+import { belowDeck, nearBridge, soffit, trunkHeight, vaultNormal } from './bridge'
 import type { Actor, Intent, Surface } from './contracts'
 import { STEP } from './contracts'
 import type { Contacts } from './contacts'
@@ -13,7 +13,7 @@ import { fallen } from '../world/landmarks'
 import { trunkRadius } from '../world/bridge'
 export const radius = trunkRadius
 export const travel = 6.35
-export const sprintScale = 2.1
+export { sprintScale }
 const axis = unit(sub(fallen.b, fallen.a))
 export const approach = (from: number, to: number, max: number) =>
   Math.abs(to - from) <= max + 1e-10 ? to : from + Math.sign(to - from) * max
@@ -23,7 +23,7 @@ export function traits(growth: number) {
     height: 2.2 + 1.8 * g,
     mass: 60 + 160 * g * g,
     // Full stick is an athletic jog. Short deflections still allow fine footwork.
-    speed: 3.98 - 0.96 * g,
+    speed: jogSpeed(g),
     length: 1.9 + 1.1 * g,
     eyes: 1.38 + g,
   }
@@ -143,6 +143,19 @@ export type Footfall =
   | 'reach-out'
   | 'catch'
   | 'miss'
+// Heading and speed have different jobs. The stick can pivot immediately,
+// while the push to a sprint builds over a load and release of each leg.
+// Evaluate the curve from achieved speed so a collision, wet bank or
+// mid-ramp reversal cannot bank an extra burst for the next step.
+function drive(a: Actor, speed: number, jog: number, wet: boolean) {
+  const b = builds[a.id]
+  const extra = jog * (sprintScale - 1)
+  const t = clamp((speed - jog) / extra)
+  const push = (extra / b.sprintTime) * (0.68 + 0.54 * Math.sin(t * Math.PI))
+  const start = b.push * (wet ? 0.9 : 1)
+  return start + (push - start) * clamp((speed / jog - 0.58) / 0.42)
+}
+
 export function move(
   a: Actor,
   cmd: Intent,
@@ -175,24 +188,26 @@ export function move(
   const free = !cmd.brace && a.grip < 0.3 && !branch.target && !branch.direct
   a.coyote = wasDown ? 0.11 : Math.max(0, a.coyote - dt)
   a.jumpBuffer = free ? Math.max(0, a.jumpBuffer - dt) : 0
-  const insideVault = !!contacts && a.y < 2.11 && nearBridge(a, 0.65)
+  const insideVault = !!contacts && belowDeck(a) && nearBridge(a, 0.65)
   if (press && free && !wasDown && a.jumps === 1 && !insideVault) {
     // A new vertical kick leaves the swept horizontal velocity and ordinary
     // air steering intact. Shallow water uses the same real bed contact.
     a.jumps = 2
-    a.vy = 7.34 + 0.12 * Math.max(0, a.vy)
+    a.vy = 8.55 + 0.1 * Math.max(0, a.vy)
     a.jumpBuffer = a.coyote = a.flightTime = 0
     effects.push('flip')
   } else if (press && free && a.jumps === 0) a.jumpBuffer = 0.15
   if (a.jumpBuffer > 0 && a.coyote > 0 && free) {
     a.jumpBuffer = a.coyote = a.flightTime = 0
     a.jumps = 1
-    a.vy = 7.05
+    a.launchY = a.y
+    a.vy = 9.6
     a.grounded = false
     effects.push('jump')
   }
   const onWet = water && a.y < 0.03
   // Tension wins over running. Never multiply an analog diagonal by its length.
+  const jog = m.speed * (onWet ? wadingScale : 1)
   const wasRunning = a.sprinting
   a.sprinting =
     cmd.sprint &&
@@ -204,7 +219,7 @@ export function move(
     length(cmd.move) > 0.05
   const target = mul(
     cmd.move,
-    ((a.sprinting ? sprintScale : 1) * m.speed * (onWet ? 0.77 : 1) * (1 - a.grip) * (cmd.brace ? 0 : 1)) /
+    ((a.sprinting ? sprintScale : 1) * jog * (1 - a.grip) * (cmd.brace ? 0 : 1)) /
       Math.max(1, length(cmd.move)),
   )
   const vel = { x: a.vx, z: a.vz }
@@ -213,12 +228,13 @@ export function move(
   // itself is rate-limited, including when releasing the stick mid-jump.
   const speedIn = length(vel)
   const wanted = length(target)
-  // Reach the existing safe stride sooner on dry ground. Keep the
-  // resistance of a water start, especially when nudging a loose log.
-  const acceleration = a.sprinting ? (onWet ? 75 : 88) : onWet ? 47 : 53
+  const acceleration = drive(a, speedIn, jog, onWet)
   let next: XZ
   if (wasDown) {
-    const brake = cmd.brace ? 132 : speedIn > m.speed ? 112 : 64
+    // Ease back into a jog on Shift release. A released stick, a grip or
+    // a brace still brakes within the original stopping distance.
+    const easing = !cmd.brace && !branch.busy && speedIn > jog && wanted >= jog - 0.001
+    const brake = cmd.brace ? 132 : easing ? (jog * (sprintScale - 1)) / 0.15 : speedIn > jog ? 112 : 88
     const rate = wanted < speedIn ? brake : acceleration
     const pace = approach(speedIn, wanted, dt * rate)
     next = mul(unit(wanted > 0 ? target : vel), pace)
@@ -226,13 +242,16 @@ export function move(
     const diff = sub(target, vel)
     const change = dt * (wanted > 0 ? 26 : 17)
     next = length(diff) <= change ? target : add(vel, unit(diff), change)
+    const limit = speedIn + acceleration * dt
+    if (length(next) > limit) next = mul(unit(next), limit)
   }
   a.braking = (wasRunning || a.braking) && wanted < 0.001 && length(next) > 0.001
   const baseShapes = bodies(world, a, log.offset, 2.2)
   const nearby = contacts?.obstacles(a, baseShapes) ?? baseShapes
   if (contacts && (!a.grounded || nearby.length > baseShapes.length)) contacts.separate(a, nearby)
   const logShape = logBody(log.offset)
-  const foot = contacts?.ground(a.x, a.z) ?? world.floor(a.x, a.z)
+  const ground = (x: number, z: number) => contacts?.ground(x, z) ?? world.floor(x, z)
+  const foot = ground(a.x, a.z)
   const above = a.y - foot > fallen.height - 0.055 || gap(a, logShape) < radius - 0.008
   const solid = above ? nearby.filter((b) => b.id !== 'windfall') : nearby
   let step = slide(a, next, radius, dt, solid)
@@ -243,9 +262,13 @@ export function move(
   // landing beyond its riser. A steep continuous slope or a high face does
   // not. Project the latter onto the local contour and sweep that move too.
   const run = distance(a, qp)
-  const tooSteep = (rise: number, d: number) => rise > 1.06 * d + 0.0001
-  const ground = (x: number, z: number) => contacts?.ground(x, z) ?? world.floor(x, z)
-  const under = !!contacts && a.y < 2.11 && nearBridge(a, 1)
+  // The shallow lip just outside the arch is steeper than the open
+  // bank. A planted wading step can climb it. Never grant extra reach
+  // to an airborne approach, a vertical step or a solid obstacle.
+  const wading = wasDown && a.grounded && onWet && nearBridge(a, 2.6) && a.y <= foot + 0.02
+  const grade = wading && surface <= ground(qp.x, qp.z) + 0.02 ? 1.28 : 1.06
+  const tooSteep = (rise: number, d: number) => rise > grade * d + 0.0001
+  const under = !!contacts && belowDeck(a) && nearBridge(a, 1)
   const ceiling = (p: XZ) => (under ? soffit(p.x, p.z, radius) - trunkHeight : Infinity)
   const fits = (p: XZ, y: number) => Math.max(a.y, y) <= ceiling(p) + 1e-6
   if (run > 1e-7 && (tooSteep(surface - a.y, run) || !fits(qp, surface))) {
@@ -290,7 +313,10 @@ export function move(
   a.z = qp.z
   a.vx = step.velocity.x
   a.vz = step.velocity.z
-  a.vy = Math.max(-9.5, a.vy - (a.vy > 0 ? 21 : 14.5) * dt)
+  // A firm launch followed by a slightly longer descent. Keep short
+  // step-downs and uncontrolled falls on their existing gravity curve.
+  const gravity = a.jumps ? (a.vy > 0 ? 24.5 : 21.2) : 14.5
+  a.vy = Math.max(-9.5, a.vy - gravity * dt)
   a.y += a.vy * dt
   // Upward motion can hit the vault, never the upper walking surface.
   const cap = ceiling(a)
@@ -311,12 +337,22 @@ export function move(
   const speed = Math.hypot(a.vx, a.vz)
   if (a.grounded) {
     a.jumps = a.flightTime = a.flip = 0
-    a.gait += travelOnFoot / stride(a.id, (speed - m.speed) / (m.speed * (sprintScale - 1)))
+    a.launchY = undefined
+    // Land into a fresh stance. The impact is the only footfall on
+    // that tick, including when a long jump passes a stride boundary.
+    if (!wasDown) a.gait = Math.ceil(oldGait * 2) * 0.5
+    else {
+      // Start with the supporting foot below the hip. A stop can leave
+      // either side mid-step. Don't play an extra step sound on restart.
+      if (speedIn < 0.06 && speed >= 0.06) a.gait = Math.floor(oldGait * 2) * 0.5 + 0.25
+      a.gait += travelOnFoot / gaitAt(a).span
+    }
   } else {
     a.flightTime += dt
-    a.flip = a.jumps === 2 ? clamp(a.flightTime / builds[a.id].strideTime) : 0
+    a.flip = a.jumps === 2 ? clamp(a.flightTime / builds[a.id].flipTime) : 0
   }
-  if (Math.floor(a.gait * 2) > Math.floor(oldGait * 2)) effects.push('step')
+  const stepDown = Math.floor(a.gait * 2) > Math.floor(oldGait * 2)
+  if (wasDown && stepDown) effects.push('step')
   const prior = log.offset,
     linked = log.linked
   roll(log, a, branch)
@@ -333,5 +369,7 @@ export function move(
           : a.yaw
   const turn = branch.direct ? 0.21 : branch.target || a.grip ? 0.098 : a.grounded ? 0.46 : 0.31
   a.yaw = wrap(a.yaw + clamp(wrap(yaw - a.yaw), -turn, turn))
+  if (!a.grounded || a.grip > 0) a.plants = undefined
+  else placeFeet(a, stepDown)
   return effects
 }

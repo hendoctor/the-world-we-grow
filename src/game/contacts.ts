@@ -1,5 +1,5 @@
 import { body } from './body'
-import { bridgeObstacles, bridgeTop } from './bridge'
+import { belowDeck, bridgeObstacles, bridgeTop } from './bridge'
 import { type Point, type XZ, clamp, mix, direction, wrap, distance, random, smooth } from './math'
 import type { Actor, Surface, View, Barrier } from './contracts'
 import { add, sub, unit, forward, dot, nearest, gap, cast, type Capsule } from './collision'
@@ -170,7 +170,9 @@ export class Contacts {
     if (feet >= top - 0.24) y = Math.max(y, top)
     const p = { x, z }
     for (const h of this.local(p)) {
-      if (h.mass && fixedOnly) continue
+      // A loose stone can rebound after a landing. It becomes a
+      // foothold again when it settles, never a moving elevator.
+      if (h.mass && (fixedOnly || (h.stone && this.bodies.active.has(h.id)))) continue
       if (
         h.mass &&
         !this.bodies.changed.has(h.id) &&
@@ -266,7 +268,10 @@ export class Contacts {
         const closest = nearest(a, c),
           d = distance(closest, a),
           pad = radius + c.radius
-        if (d >= pad - 0.0001) continue
+        // A shoulder can expand by less than a tenth of a millimetre
+        // as the crown unfolds. Even that overlap starts a sweep inside
+        // the surface, where the ray would miss the entry entirely.
+        if (d >= pad) continue
         const n = d > 1e-7 ? unit(sub(a, closest)) : forward(a.yaw + Math.PI)
         a.x = closest.x + n.x * (pad + 0.0001)
         a.z = closest.z + n.z * (pad + 0.0001)
@@ -295,13 +300,16 @@ export class Contacts {
         a.z > Math.max(l.z, r.z) + h.r + 0.64
       )
         continue
-      const c = { a: l, b: r, radius: h.r, id: h.id }
+      // Loose beams can rotate a little farther during the rigid-body
+      // solve that follows this sweep. Reserve a centimetre of skin.
+      const skin = jam && changed ? 0.01 : 0
+      const c = { a: l, b: r, radius: h.r + skin, id: h.id }
       const u = projection(a, l, r)
       const p = pointAt(l, r, u)
       const top = p.y + (h.stone?.h ?? h.r)
       // There isn't room to land on a beam across the low portal. Keep
       // the sweep during a jump so descent cannot reinsert a solid inside Cedar.
-      const underLintel = jam && Math.abs(p.z + REGION.dam) < 3.24 && a.y < 1.84
+      const underLintel = jam && Math.abs(p.z + REGION.dam) < 3.24 && belowDeck(a)
       if (
         (!underLintel && a.y >= top - Math.max(0.03, h.r * 0.16)) ||
         a.y + body(a).top < Math.min(l.y, r.y) - h.r

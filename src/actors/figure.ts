@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { at, v, xy } from '../engine/geometry'
-import { builds, sizeAt, stanceTime, stride } from '../game/body'
+import { builds, gaitAt, sizeAt, soleHeight } from '../game/body'
 import type { Hero } from '../game/contracts'
 import type { Adventure } from '../game/adventure'
 import { tunnelWeight } from '../game/bridge'
@@ -112,9 +112,9 @@ export class Figure {
     const s = a ? sizeAt(a.growth) : 1
     const t = still ? 0.47 : seconds
     const scale = red ? 1.25 : 1
-    const pace = a ? Math.hypot(a.vx, a.vz) : 0
-    const speed = a ? 3.98 - 0.96 * a.growth : 3.5
-    const fast = clamp((pace - speed) / (speed * 1.1))
+    const cycle = a ? gaitAt(a) : undefined
+    const pace = cycle?.speed ?? 0
+    const fast = cycle?.fast ?? 0
     const gait = a?.gait ?? 0,
       ang = gait * TAU
     const brace = a?.grip ?? 0
@@ -125,7 +125,14 @@ export class Figure {
     this.owner = a
     const blend = (past: number, goal: number, k: number) =>
       reset ? goal : damp(past, goal, k, Math.min(dt, 0.18))
-    this.air = blend(this.air, air ? 1 : 0, air ? 24 : 15)
+    // Reach for the bed on descent, before impact compresses the knees.
+    // Use the actual support, including a bridge deck or the top of a log.
+    const landing =
+      a && air && !hanging && a.vy < 0
+        ? (g?.contacts?.support(a.x, a.z, a.y) ?? ground?.(a.x, a.z))
+        : undefined
+    const clearance = a && landing !== undefined ? smooth(0.02, 0.64, a.y - landing) : 1
+    this.air = air ? Math.min(clearance, blend(this.air, 1, 24)) : 0
     this.pace = blend(this.pace, smooth(0.03, 1.75, pace), 23)
     this.sprint = blend(this.sprint, fast, 15)
     const contact = a?.impact ?? 0
@@ -167,7 +174,7 @@ export class Figure {
     const width = 1 - vault * (red ? 0.21 : 0.08)
     root.scale.set(s * width, s * (1 - vault * (red ? 0.112 : 0.043)), s)
     const yaw = a?.yaw ?? (red ? 0.151 : -0.217)
-    const flip = turn - Math.sin(turn * TAU) * (red ? 0.064 : 0.088)
+    const flip = turn - Math.sin(turn * TAU) * (red ? 0.045 : 0.055)
     const fold = angle(smooth(0, 1, turn)) ** 0.62
     const centred = red ? 0.21 : 0.194
     // Rotate around the hips and bring the mass toward the chest while
@@ -186,7 +193,11 @@ export class Figure {
     const exert = red ? 0.71 : 1
     const free = 1 - brace
     const forward =
-      -(0.103 + 0.169 * run) * travel - 0.239 * brace - 0.093 * contact + 0.13 * load - 0.33 * vault
+      -(0.103 + 0.169 * run + 0.19 * Math.max(0, fast - run)) * travel -
+      0.239 * brace -
+      0.093 * contact +
+      0.13 * load -
+      0.33 * vault
     const crouch = air ? -0.18 * clamp(1 - time / 0.132) : 0
     const tip = reach * 0.041 * hand
     const chestTwist =
@@ -234,35 +245,47 @@ export class Figure {
     u.life.value = 1 + breath * 0.048 + brace * 0.2 + fold * 0.29
     u.breeze.value = still ? 0 : 0.54 + run + fold + 6 * dip
     const target = g?.branch.end
+    const inverse = root.quaternion.clone().invert()
     const goal = target
-      ? xy(target).sub(root.position).applyQuaternion(root.quaternion.clone().invert()).divide(root.scale)
+      ? xy(target).sub(root.position).applyQuaternion(inverse).divide(root.scale)
       : undefined
     const moveAngle = a ? Math.atan2(a.vx, -a.vz) - yaw : 0
-    const stepLength = stride(this.id, fast) / s
+    const stepLength = (cycle?.span ?? b.stride) / s
+    const contactTime = cycle?.stance ?? 0.5
+    const reachStep = smooth(0.01, 0.26, pace) * (1 - this.air) * (1 - brace)
     const feetY = red ? 0.149 : 0.115
-    const rise = clamp(time / 0.37)
+    const rise = clamp(time / 0.38)
     const flying = hanging ? 0 : lift
     const climb = hanging ? Math.sin((g?.ticks ?? 0) * 0.192) : 0
     for (const [i, side] of this.sides.entries()) {
       const { sign, leg, shin, boot, arm, sleeve, palm, fingers, tips } = side
       const swing = (gait + i * 0.5) % 1
-      const stance = stanceTime(this.id, fast)
+      // Slowing down must not replant a foot already lifting from a
+      // shorter sprint stance. Its next step can use the longer contact.
+      const plant = a?.plants?.[i]
+      const stance = Math.min(contactTime, plant?.stance ?? contactTime)
       const up = clamp((swing - stance) / (1 - stance))
-      const arc = angle(up)
+      const arc = angle(up + (red ? 0.038 : 0.062) * angle(up))
       // During stance, ground speed times the phase interval is exactly
       // the sole's reverse travel. No treadmill motion at constant speed.
       const along = (swing <= stance ? swing / stance : 1 - smooth(0, 1, up)) - 0.5
       const pad = sign * (b.stance + 0.063 * brace)
-      const strideZ = along * stepLength * stance * travel
+      const strideZ = along * stepLength * mix(stance, contactTime, smooth(0.2, 0.85, up)) * reachStep
       const hipSide = v(sign * b.stance * 0.733, 0, 0.015)
       const foot = v(pad - Math.sin(moveAngle) * strideZ, feetY - hip, Math.cos(moveAngle) * strideZ)
+      foot.z += sign * brace * 0.114
       if (a && !air && ground) {
-        const x = a.x + s * (foot.x * width * Math.cos(yaw) - foot.z * Math.sin(yaw))
-        const z = a.z + s * (foot.z * Math.cos(yaw) + foot.x * width * Math.sin(yaw))
-        foot.y += clamp((ground(x, z) - a.y) / root.scale.y, -0.23, 0.26)
+        const x = plant?.x ?? a.x + s * (foot.x * width * Math.cos(yaw) - foot.z * Math.sin(yaw))
+        const z = plant?.z ?? a.z + s * (foot.z * Math.cos(yaw) + foot.x * width * Math.sin(yaw))
+        const y = soleHeight(a.y, ground(x, z))
+        foot
+          .set(x - a.x, y - root.position.y, z - a.z)
+          .applyQuaternion(inverse)
+          .divide(root.scale)
+        foot.y += feetY + (plant?.lift ?? 0)
       }
       foot.y += arc * travel * (0.138 + run * (red ? 0.268 : 0.302))
-      foot.z += travel * arc * run * 0.17 + sign * brace * 0.114
+      foot.z += travel * arc * run * (1 - up) * 0.23
       // Cedar kicks one heel up. Redwood drives a high knee and trails
       // the opposite shin, then draws both legs up tightly into the roll.
       const leading = red ? sign < 0 : sign > 0

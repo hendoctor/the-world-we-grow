@@ -43,7 +43,15 @@ test('jog and sprint turn immediately, keep analog range and brake on release', 
       run = jog * sprintScale
     tick({ move: { x: 0.18, z: -0.24 } }, 5)
     near(pace(a), jog * 0.3)
-    tick({ move: north, sprint: true }, 6)
+    let n = 0
+    while (n < 22 && pace(a) < run * 0.9) {
+      const before = pace(a)
+      tick({ move: north, sprint: true })
+      assert(pace(a) > before && pace(a) <= run)
+      n++
+    }
+    assert(n * STEP >= 0.2 && n * STEP <= 0.32)
+    tick({ move: north, sprint: true }, 7)
     near(a.vz, -run)
     const start = { ...a }
     tick({ move: east, sprint: true })

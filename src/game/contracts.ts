@@ -63,6 +63,8 @@ export interface Actor extends Point {
   yaw: number
   grounded: boolean
   gait: number
+  /** World positions for the supporting and swinging feet. Never checkpointed. */
+  plants?: (XZ & { stance: number; lift: number })[]
   sprinting: boolean
   braking: boolean
   grip: number
@@ -73,6 +75,8 @@ export interface Actor extends Point {
   jumpHeld: boolean
   /** A distinct launch earns one aerial kick. Hanging and falling earn none. */
   jumps: 0 | 1 | 2
+  /** Foot height at takeoff, retained through the airborne kick. */
+  launchY?: number
   flightTime: number
   flip: number
   throwTime: number
