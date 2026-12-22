@@ -275,22 +275,14 @@ export class Figure {
       const foot = v(pad - Math.sin(moveAngle) * strideZ, feetY - hip, Math.cos(moveAngle) * strideZ)
       foot.z += sign * brace * 0.114
       if (a && !air && ground) {
-        let x = a.x + s * (foot.x * width * Math.cos(yaw) - foot.z * Math.sin(yaw))
-        let z = a.z + s * (foot.z * Math.cos(yaw) + foot.x * width * Math.sin(yaw))
-        // Lock the planted sole through a change in stride length. Let
-        // it peel away at toe-off or on a sharp pivot out of reach.
-        if (plant && up < 0.24) {
-          const separation = Math.hypot(plant.x - x, plant.z - z)
-          const weight = (1 - smooth(0, 0.24, up)) * (1 - smooth(0.38, 0.73, separation))
-          x = mix(x, plant.x, weight)
-          z = mix(z, plant.z, weight)
-        }
+        const x = plant?.x ?? a.x + s * (foot.x * width * Math.cos(yaw) - foot.z * Math.sin(yaw))
+        const z = plant?.z ?? a.z + s * (foot.z * Math.cos(yaw) + foot.x * width * Math.sin(yaw))
         const y = soleHeight(a.y, ground(x, z))
         foot
           .set(x - a.x, y - root.position.y, z - a.z)
           .applyQuaternion(inverse)
           .divide(root.scale)
-        foot.y += feetY
+        foot.y += feetY + (plant?.lift ?? 0)
       }
       foot.y += arc * travel * (0.138 + run * (red ? 0.268 : 0.302))
       foot.z += travel * arc * run * (1 - up) * 0.23

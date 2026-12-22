@@ -130,6 +130,52 @@ for (const hero of heroes) {
     }
   })
 
+  test(hero + ' pivots without snapping either foot across the body or delaying the turn', () => {
+    for (const wet of [false, true]) {
+      const { a, game, figure, step } = track(hero, () => (wet ? -0.2 : 1), wet)
+      const prev = figure.soles.map((p) => p.clone())
+      let contacts = 0
+      for (const input of [jog, run]) {
+        let direction = -1
+        for (let i = 0; i < 16; ++i) {
+          for (let n = 0; n < 32 + i; ++n) step({ ...input, move: { x: 0, z: direction } })
+          const speed = pace(a)
+          figure.soles.forEach((p, k) => prev[k].copy(p))
+          direction *= -1
+          for (let n = 0; n < 24; ++n) {
+            const events = step({ ...input, move: { x: 0, z: direction } })
+            near(a.vz, direction * speed)
+            if (events.includes('step')) {
+              const f = footprint(game, true)
+              const sole = figure.soles[f.side < 0 ? 0 : 1]
+              near(sole.x, f.x)
+              near(sole.z, f.z)
+              near(sole.y, f.y)
+              contacts++
+            }
+            for (let k = 0; k < 2; ++k) {
+              const p = figure.soles[k]
+              assert(p.distanceTo(prev[k]) < (input === run ? 0.34 : 0.24), 'foot jumped on a pivot')
+              prev[k].copy(p)
+            }
+          }
+        }
+        for (let i = 0; i < 18; ++i) {
+          step()
+          for (let k = 0; k < 2; ++k) {
+            const p = figure.soles[k]
+            assert(p.distanceTo(prev[k]) < 0.34, 'foot snapped back on release')
+            prev[k].copy(p)
+          }
+        }
+        assert.equal(a.plants, undefined)
+        near(pace(a), 0)
+      }
+      assert(contacts >= 24)
+      figure.dispose()
+    }
+  })
+
   test(hero + ' crosses a gap and meets the ground on the impact tick at either jump height', () => {
     for (const double of [false, true]) {
       let edge = -100

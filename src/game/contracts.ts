@@ -59,8 +59,8 @@ export interface Actor extends Point {
   yaw: number
   grounded: boolean
   gait: number
-  /** World-space foot plants for the current stride only. Never checkpointed. */
-  plants?: (XZ & { stance: number })[]
+  /** World positions for the supporting and swinging feet. Never checkpointed. */
+  plants?: (XZ & { stance: number; lift: number })[]
   sprinting: boolean
   braking: boolean
   grip: number

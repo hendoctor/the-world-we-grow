@@ -1,4 +1,4 @@
-import { body, builds, footContact, gaitAt, jogSpeed, sprintScale, wadingScale } from './body'
+import { body, builds, gaitAt, jogSpeed, placeFeet, sprintScale, wadingScale } from './body'
 import type { Hero } from './contracts'
 import { belowDeck, nearBridge, soffit, trunkHeight, vaultNormal } from './bridge'
 import type { Actor, Intent, Surface } from './contracts'
@@ -369,11 +369,7 @@ export function move(
           : a.yaw
   const turn = branch.direct ? 0.21 : branch.target || a.grip ? 0.098 : a.grounded ? 0.46 : 0.31
   a.yaw = wrap(a.yaw + clamp(wrap(yaw - a.yaw), -turn, turn))
-  if (!a.grounded || speed < 0.06 || a.grip > 0) a.plants = undefined
-  else if (stepDown || !wasDown || speedIn < 0.06) {
-    const point = footContact(a)
-    a.plants ??= []
-    a.plants[point.index] = point
-  }
+  if (!a.grounded || a.grip > 0) a.plants = undefined
+  else placeFeet(a, stepDown)
   return effects
 }
