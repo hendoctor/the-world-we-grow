@@ -77,7 +77,7 @@ function setup(t) {
       buttons: mouse ? 1 : 0,
     })
   }
-  return { canvas, stick: control('stick'), sample: () => input.sample(game), post, point }
+  return { input, game, canvas, stick: control('stick'), sample: () => input.sample(game), post, point }
 }
 
 test('a thumb can steer during a grip, and only the owner can move or release the piece', (t) => {
@@ -135,4 +135,64 @@ test('releasing the primary mouse button ends a drag even with the secondary but
   assert(secondary.reach && !secondary.grip)
   point(canvas, 'pointerup', 1, 250, 120, true, 2)
   assert(!sample().reach)
+})
+
+function mouse(canvas, type, x, y, at) {
+  const e = Object.assign(new Event(type, { cancelable: true }), {
+    pointerType: 'mouse', pointerId: 7, clientX: x, clientY: y, button: 0,
+    buttons: type === 'pointerup' ? 0 : 1,
+  })
+  Object.defineProperty(e, 'timeStamp', { value: at })
+  canvas.dispatchEvent(e)
+}
+
+test('empty space owns its drag across wood, then a click brakes immediately', (t) => {
+  const { canvas, sample } = setup(t)
+  mouse(canvas, 'pointerdown', 100, 50, 0)
+  mouse(canvas, 'pointermove', 100.25, 50, 20)
+  assert(Math.abs(sample().yaw - 0.25 * 0.0043) < 1e-9)
+  mouse(canvas, 'pointermove', 350, 50, 60)
+  const here = sample()
+  assert(!here.grip)
+  mouse(canvas, 'pointerup', 350, 50, 62)
+  const coast = sample().yaw
+  assert(coast > here.yaw && coast - here.yaw <= 0.06)
+  mouse(canvas, 'pointerdown', 15, 50, 72)
+  mouse(canvas, 'pointerup', 15, 50, 80)
+  for (let i = 0; i < 40; i++) assert(Math.abs(sample().yaw - coast) < 1e-9)
+})
+
+test('a grip never spins the camera, and re-engaging on a target brakes momentum', (t) => {
+  const { canvas, sample } = setup(t)
+  mouse(canvas, 'pointerdown', 0, 50, 0)
+  mouse(canvas, 'pointermove', 120, 50, 50)
+  mouse(canvas, 'pointerup', 120, 50, 51)
+  const angle = sample().yaw
+  mouse(canvas, 'pointerdown', 270, 50, 70)
+  mouse(canvas, 'pointermove', 20, 5, 100)
+  assert(sample().grip)
+  mouse(canvas, 'pointerup', 20, 5, 101)
+  for (let i = 0; i < 50; i++) assert(Math.abs(sample().yaw - angle) < 1e-9)
+})
+
+test('fine moves, steady view, interrupted drags and touch never coast', (t) => {
+  const { canvas, input, sample, game, point } = setup(t)
+  let at = 0
+  for (const kind of ['fine', 'pause', 'steady', 'lost', 'touch', 'steady']) {
+    input.steady = kind === 'steady'
+    mouse(canvas, 'pointerdown', 0, 50, at)
+    mouse(canvas, 'pointermove', kind === 'fine' ? 2 : 120, kind === 'fine' ? 50 : -600, at + 50)
+    if (kind === 'lost' || kind === 'touch') {
+      mouse(canvas, 'lostpointercapture', 120, 50, at + 51)
+      if (kind === 'touch') {
+        point(canvas, 'pointerdown', 8, 0, 0)
+        point(canvas, 'pointermove', 8, 100, 0)
+        point(canvas, 'pointerup', 8, 100, 0)
+      }
+    } else mouse(canvas, 'pointerup', 120, -600, at + (kind === 'pause' ? 140 : 51))
+    const angle = sample().yaw
+    for (let i = 0; i < 40; i++) assert(Math.abs(sample().yaw - angle) < 1e-9, kind)
+    assert(game.view.pitch <= 1.05)
+    at += 250
+  }
 })

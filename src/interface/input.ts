@@ -1,4 +1,5 @@
-import { rest } from '../game/contracts'
+import { Orbit } from './orbit'
+import { STEP, rest } from '../game/contracts'
 import { clamp, wrap, direction, distance } from '../game/math'
 import type { Adventure } from '../game/adventure'
 import type { Drag } from './grip'
@@ -36,7 +37,9 @@ export type Screens = 'title' | 'story' | 'game' | 'pause'
 export class Input {
   held = new Set<string>()
   pressed = new Set<string>()
-  private drag?: { id: number; x: number; y: number; grip?: Drag; sampled?: boolean }
+  steady = false
+  private coast = new Orbit()
+  private drag?: { mouse?: boolean; id: number; x: number; y: number; grip?: Drag; sampled?: boolean }
   private hover?: { x: number; y: number; sampled?: boolean }
   private preview?: Drag
   private stick?: number
@@ -122,7 +125,8 @@ export class Input {
     window.addEventListener('pagehide', () => this.reset())
     window.addEventListener('resize', () => {
       // A rotated screen no longer has the original projected drag plane.
-      if (this.drag?.grip) this.reset()
+      this.coast.stop()
+      if (this.drag) this.reset()
       else this.clearHover()
     })
     // A platform gesture can cancel one finger and leave the others down.
@@ -185,6 +189,7 @@ export class Input {
     })
     canvas.addEventListener('pointerdown', (e) => {
       if (this.drag) return
+      this.coast.stop()
       if (e.button === 2 && e.pointerType === 'mouse' && this.screen() === 'game') {
         e.preventDefault()
         this.clearHover()
@@ -201,10 +206,14 @@ export class Input {
         this.screen() === 'game' && !this.held.has('KeyE') && !this.fingers.has('KeyE')
           ? this.pick(e.clientX, e.clientY, e.pointerType === 'touch')
           : undefined
+      const playing = this.screen() === 'game'
       this.pointer()
+      if (!playing) return
       this.canvas.focus({ preventScroll: true })
       canvas.setPointerCapture(e.pointerId)
-      this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, grip }
+      const mouse = e.pointerType === 'mouse' && !grip
+      if (mouse) this.coast.begin(e.timeStamp)
+      this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, grip, mouse }
       this.clearHover()
       if (grip) {
         // Preserve mouseup when the primary button is released first
@@ -222,12 +231,24 @@ export class Input {
         this.endDrag()
         return
       }
-      if (!this.drag.grip) {
-        this.yaw += (e.clientX - this.drag.x) * this.speed * (e.pointerType === 'touch' ? 0.0065 : 0.0043)
-        this.pitch -= (e.clientY - this.drag.y) * this.speed * 0.0038
+      const d = this.drag
+      const apply = (p: PointerEvent) => {
+        if (!d.grip) {
+          const locked = document.pointerLockElement === canvas && e.pointerType === 'mouse'
+          const x = locked ? p.movementX : p.clientX - d.x
+          const y = locked ? p.movementY : p.clientY - d.y
+          const yaw = x * this.speed * (e.pointerType === 'touch' ? 0.0065 : 0.0043)
+          const pitch = -y * this.speed * 0.0038
+          this.yaw += yaw
+          this.pitch += pitch
+          if (d.mouse && !this.steady && !locked) this.coast.move(yaw, pitch, p.timeStamp)
+        }
+        d.x = p.clientX
+        d.y = p.clientY
       }
-      this.drag.x = e.clientX
-      this.drag.y = e.clientY
+      const packets = d.mouse && e.getCoalescedEvents?.()
+      if (packets && packets.length) packets.forEach(apply)
+      else apply(e)
     })
     canvas.addEventListener('pointerleave', () => {
       if (!this.drag) this.clearHover()
@@ -241,7 +262,12 @@ export class Input {
         }
         if (this.drag?.id === (e as PointerEvent).pointerId) {
           if (e.type === 'lostpointercapture') this.reset()
-          else this.endDrag()
+          else {
+            if (e.type === 'pointerup' && this.drag.mouse && !this.steady)
+              this.coast.release(e.timeStamp)
+            else this.coast.stop()
+            this.endDrag()
+          }
         }
       })
     }
@@ -252,6 +278,7 @@ export class Input {
         e.preventDefault()
         if (!this.drag?.grip) {
           this.clearHover()
+          this.coast.stop()
           this.zoom(e.deltaY * 0.00072)
         }
       },
@@ -384,6 +411,7 @@ export class Input {
       this.held.clear()
       this.release()
     }
+    this.coast.stop()
     this.endDrag()
     this.mouseGrip = undefined
     this.gripTime = this.gripRelease = undefined
@@ -399,6 +427,7 @@ export class Input {
   face(game: Adventure) {
     if (this.drag?.grip) return
     this.clearHover()
+    this.coast.stop()
     const target = game.aim
     if (target) game.view.yaw = direction(game.actor, game.waypoint(target))
     game.view.pitch = game.view.first ? -0.11 : -0.22
@@ -406,16 +435,20 @@ export class Input {
   sample(game: Adventure) {
     // A platform can revoke pending capture before the very first move.
     // In that case there may be no lostpointercapture event to listen for.
-    if (this.drag?.grip && !this.canvas.hasPointerCapture(this.drag.id)) this.reset()
+    if (this.drag && !this.canvas.hasPointerCapture(this.drag.id)) this.reset()
     const active = (c: string) => this.held.has(c) || this.pressed.has(c) || this.fingers.has(c)
     const pair = (p: string, n: string) => Number(active(p)) - Number(active(n))
     const v = game.view
     const grip = this.drag?.grip?.sample(this.drag.x, this.drag.y)
     if (grip) this.drag!.sampled = true
-    const dx = grip ? 0 : this.yaw + (pair('ArrowRight', 'ArrowLeft') * 1.83) / 60
-    if (!grip && (dx || this.pitch || pair('ArrowUp', 'ArrowDown'))) this.clearHover()
+    const arrows = pair('ArrowRight', 'ArrowLeft'), tilt = pair('ArrowUp', 'ArrowDown')
+    if (arrows || tilt || grip || this.steady || this.mouseGrip !== undefined) this.coast.stop()
+    this.coast.step(STEP)
+    const dx = grip ? 0 : this.yaw + arrows * 1.83 * STEP + this.coast.yaw
+    const dy = grip ? 0 : this.pitch + tilt * 1.35 * STEP + this.coast.pitch
+    if (dx || dy) this.clearHover()
     v.yaw = wrap(v.yaw + dx)
-    if (!grip) v.pitch = clamp(v.pitch + this.pitch + (pair('ArrowUp', 'ArrowDown') * 1.35) / 60, -1.14, 1.05)
+    v.pitch = clamp(v.pitch + dy, -1.14, 1.05)
     const side = this.x + pair('KeyD', 'KeyA')
     const ahead = -this.z + pair('KeyW', 'KeyS')
     const out = rest()
@@ -426,6 +459,7 @@ export class Input {
       Math.abs(side) < 0.3 &&
       !this.drag &&
       !dx &&
+      !dy &&
       game.aim
     ) {
       const target = game.aim

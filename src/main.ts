@@ -90,6 +90,7 @@ async function main() {
     if (k === 'exposure' || k === 'adaptation' || k === 'display') dirty = true
     input.guide = prefs.guide
     input.speed = prefs.look / 100
+    input.steady = prefs.steady
     // Captions, guide, volume and camera controls must not reset resolution.
     if (appliedQuality !== prefs.quality) {
       appliedQuality = prefs.quality
