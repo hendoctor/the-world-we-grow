@@ -65,7 +65,7 @@ const waters: Goal[] = [
     'Old culvert',
     'reach',
     'Follow the creek to the arch',
-    'Follow the creek to the stone arch. Brace on the bank and pull the free end of the alder.',
+    'Follow the creek to the stone arch. From the bank, drag the alder by its free end.',
   ),
   task(
     'brace',
@@ -142,7 +142,7 @@ export function location(p: XZ) {
 
 // An optional compass follows the accessible side of the stream, including
 // the earth ramp over the culvert. The guide can steer while forward is held.
-export function lead(p: XZ, goal: Goal): XZ {
+export function lead(p: XZ, goal: Goal, passage?: number): XZ {
   const exit = houseExit(p)
   if (exit) return exit
   const s = -p.z,
@@ -163,11 +163,18 @@ export function lead(p: XZ, goal: Goal): XZ {
   const progress = (s - REGION.dam) * across
   if (
     Math.abs(target - REGION.dam) > 5 &&
-    progress > -7.5 &&
+    progress > (passage === undefined ? -7.5 : -8.4) &&
     progress < 3.25 &&
     Math.abs(p.x - roadway) < 3.15
-  )
-    return { x: roadway, z: -REGION.dam + (progress < -3.25 ? 3.05 : -4.2) * across }
+  ) {
+    // When the far end still crosses the approach, line up with the
+    // side gap first. A diagonal straight at the arch catches the beam.
+    if (passage !== undefined && Math.abs(passage - roadway) > 0.6 && progress < -5.25) {
+      const side = Math.abs(p.x - passage)
+      if (side > 0.08) return { x: passage, z: p.z - across * 0.25 * side }
+    }
+    return { x: passage ?? roadway, z: -REGION.dam + (progress < -3.25 ? 3.05 : -4.2) * across }
+  }
   if (Math.min(s, target) < REGION.dam && Math.max(s, target) > REGION.dam) {
     if (Math.abs(s - REGION.dam) < 8 && p.x < middle(s) + 4)
       return onPath(REGION.dam + Math.sign(REGION.dam - s) * 3)

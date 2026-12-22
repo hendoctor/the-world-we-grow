@@ -9,6 +9,7 @@ import { intro, location } from './game/route'
 import { clamp } from './game/math'
 import { Saves, browserStore } from './game/storage'
 import { el, Input, type Screens } from './interface/input'
+import { pickGrip } from './interface/grip'
 import { Hud } from './interface/hud'
 import { rootedWebsite } from './interface/rooted'
 import { settings, sync, listen, type Preferences } from './interface/preferences'
@@ -56,6 +57,7 @@ async function main() {
     },
     () => g.releaseControls(),
     () => Math.atan(1 / view.camera.projectionMatrix.elements[0]),
+    (x, y, touch) => pickGrip(g, view.camera, canvas.getBoundingClientRect(), x, y, touch),
   )
   website.addEventListener('close', () => {
     // Time spent reading the website is not a slow frame or game time.
@@ -428,7 +430,7 @@ async function main() {
     if (screen === 'pause') reportDisplay()
     dirty = false
     if (screen === 'game') {
-      hud.update(g, time, prefs.guide, prefs.touchMode, prefs.captions, saves.failed)
+      hud.update(g, time, prefs.guide, prefs.touchMode, prefs.captions, saves.failed, input.highlight(g))
       sound.update(g, view.light.rain.value, time, view.wildlife)
     }
     if (!loaded) {

@@ -20,7 +20,7 @@ import { worldMotion } from './worldMotion'
 import { START, REGION, onPath } from '../world/basin'
 import { Branch } from './grapple'
 import { Contacts } from './contacts'
-import { Traverse, type MovementSound } from './traversal'
+import { Traverse, rootForDrag, type MovementSound } from './traversal'
 import { type Change, type Disturbance } from './dynamics'
 
 export type Cue = Disturbance | MovementSound | Effect | Footfall | Verb | 'intro-done' | 'bloom'
@@ -124,6 +124,11 @@ export class Adventure {
   get aim() {
     return endpoints[this.links.drawing] ?? nearestGoal(this.story, this.mask, this.actor, false)
   }
+  // Keep the optional guide and compass on the same walkable lane. A
+  // displaced beam may leave the opening to either side of the centre.
+  waypoint(goal: Goal) {
+    return lead(this.actor, goal, this.contacts.bodies.reach?.passage)
+  }
   get windfall() {
     return this.log.offset < travel && touchingLog(this.actor, this.log.offset)
   }
@@ -192,7 +197,7 @@ export class Adventure {
     this.contacts.bodies.sampleBridge(this.actor, true)
     this.lastSafe = start
     const aim = this.aim
-    this.view.yaw = this.actor.yaw = direction(start, aim ? lead(start, aim) : planting.pos)
+    this.view.yaw = this.actor.yaw = direction(start, aim ? this.waypoint(aim) : planting.pos)
     this.view.pitch = this.view.first ? -0.1 : -0.24
     this.actor.growthGoal = a.growthGoal
     this.gesture = undefined
@@ -276,7 +281,7 @@ export class Adventure {
     this.wasReach = input.reach
     const intent = {
       ...input,
-      brace: input.brace || this.gripPulse > 0,
+      brace: input.brace || this.gripPulse > 0 || rootForDrag(this, input),
       jump: input.jump && !riding && !this.branch.target?.anchor,
       reach: this.reachPulse > 0 || (!!this.gesture && input.reach),
       sprint: input.sprint && !this.gesture,

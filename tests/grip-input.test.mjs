@@ -1,0 +1,138 @@
+// The event map and pointer IDs are the only DOM pieces needed by Input.
+// Drive the ordinary fixed-step command path, including cancellation between ticks.
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { Input } from '../src/interface/input.ts'
+import { rest } from '../src/game/contracts.ts'
+
+class Control extends EventTarget {
+  style = {}
+  captures = new Set()
+  getAttribute() {
+    return null
+  }
+  setAttribute() {}
+  focus() {}
+  querySelector() {
+    return this
+  }
+  getBoundingClientRect() {
+    return { left: 0, top: 0, width: 100, height: 100 }
+  }
+  setPointerCapture(id) {
+    this.captures.add(id)
+  }
+  hasPointerCapture(id) {
+    return this.captures.has(id)
+  }
+  releasePointerCapture(id) {
+    this.captures.delete(id)
+  }
+}
+
+function setup(t) {
+  const controls = new Map()
+  const control = (id) => {
+    if (!controls.has(id)) controls.set(id, new Control())
+    return controls.get(id)
+  }
+  globalThis.window = new EventTarget()
+  globalThis.document = { getElementById: control, querySelectorAll: () => [] }
+  t.after(() => {
+    delete globalThis.window
+    delete globalThis.document
+  })
+  const game = { view: { yaw: 0, pitch: 0, first: false }, branch: {} }
+  const canvas = control('scene')
+  const noop = () => {}
+  const input = new Input(
+    canvas,
+    () => 'game',
+    () => false,
+    noop,
+    noop,
+    noop,
+    () => 1,
+    (x, y) => {
+      if (x < 200) return
+      let start = true
+      return {
+        sample(px, py) {
+          const press = { id: 'piece', u: 0.5, start, offset: { x: px - x, y: y - py, z: 0 } }
+          start = false
+          return press
+        },
+      }
+    },
+  )
+  const post = (target, type, props = {}) =>
+    target.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), props))
+  const point = (target, type, pointerId, clientX = 250, clientY = 120, mouse = false, button = 0) => {
+    post(target, type, {
+      pointerType: mouse ? 'mouse' : 'touch',
+      pointerId,
+      clientX,
+      clientY,
+      button,
+      buttons: mouse ? 1 : 0,
+    })
+  }
+  return { canvas, stick: control('stick'), sample: () => input.sample(game), post, point }
+}
+
+test('a thumb can steer during a grip, and only the owner can move or release the piece', (t) => {
+  const { canvas, stick, sample, point } = setup(t)
+  point(stick, 'pointerdown', 1, 50, 22)
+  point(canvas, 'pointerdown', 2)
+  const held = sample()
+  assert(held.grip.start && held.move.z < -0.4 && !held.sprint)
+  point(canvas, 'pointerdown', 3, 90, 250)
+  point(canvas, 'pointermove', 3, 420, 80)
+  point(canvas, 'pointerup', 3)
+  assert(canvas.hasPointerCapture(2))
+  point(canvas, 'pointermove', 2, 320, 80)
+  const moved = sample()
+  assert(!moved.grip.start)
+  assert.deepEqual(moved.grip.offset, { x: 70, y: 40, z: 0 })
+  assert.equal(moved.yaw, 0)
+  point(canvas, 'pointerup', 2)
+  assert(!canvas.hasPointerCapture(2))
+  const free = sample()
+  assert(!free.grip && free.move.z < -0.4)
+  point(stick, 'pointerup', 1)
+  point(canvas, 'pointerdown', 4, 80, 240)
+  point(canvas, 'pointermove', 4, 110, 240)
+  assert(sample().yaw > 0)
+})
+
+test('interrupted captures drop the grip, motion and sprint without reusing a stale move', (t) => {
+  const { canvas, stick, sample, point, post } = setup(t)
+  for (const reason of ['blur', 'pagehide', 'resize', 'pointercancel', 'lostpointercapture', 'revoked']) {
+    point(stick, 'pointerdown', 1, 50, -28)
+    point(canvas, 'pointerdown', 2)
+    assert(sample().grip)
+    if (reason === 'revoked') canvas.releasePointerCapture(2)
+    else if (reason === 'lostpointercapture') point(canvas, reason, 2)
+    else post(window, reason, { pointerId: 2 })
+    point(canvas, 'pointermove', 2, 600, 540)
+    const off = sample()
+    assert(!off.grip && !off.sprint && !canvas.hasPointerCapture(2), reason)
+    assert.equal(off.yaw, 0)
+    assert.deepEqual(off.move, rest().move)
+  }
+})
+
+test('releasing the primary mouse button ends a drag even with the secondary button held', (t) => {
+  const { canvas, sample, point, post } = setup(t)
+  point(canvas, 'pointerdown', 1, 250, 120, true)
+  assert(sample().grip)
+  post(canvas, 'mousedown', { button: 2, buttons: 3 })
+  post(window, 'mouseup', { button: 0, buttons: 2 })
+  const free = sample()
+  assert(!free.grip && !free.reach && !free.cancelReach && !canvas.hasPointerCapture(1))
+  point(canvas, 'pointerdown', 1, 250, 120, true, 2)
+  const secondary = sample()
+  assert(secondary.reach && !secondary.grip)
+  point(canvas, 'pointerup', 1, 250, 120, true, 2)
+  assert(!sample().reach)
+})

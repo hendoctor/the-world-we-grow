@@ -21,19 +21,24 @@ Open the local address printed by Vite. Choose **Begin** for a new walk or **Con
 
 | Action | Keyboard and mouse |
 | --- | --- |
-| Walk and look around | W A S D to move, drag or use arrow keys to look |
+| Walk and look around | W A S D to move, drag open space or use arrow keys to look |
+| Move a loose object | Drag it with the left mouse button. Drag up to lift light pieces |
 | Sprint | Hold Shift or toggle with C |
 | Jump, climb up or lift | Space |
 | Brace roots | Hold R |
 | Grab or grapple | E or right mouse button |
 | Push or pull while holding | W or S |
-| Release | E again or Q |
+| Release | Let go of the mouse button, tap E again or press Q |
 | Plant a seed | P |
 | Switch camera | V |
 | Show the trail guide or face the goal | H or F |
 | Pause or resume | Escape |
 
-On a touchscreen, use the left circle to move, drag to aim, and use the branch and root buttons together for leverage. Open **Settings** to adjust sound, captions, camera movement, text size and rendering detail.
+On a touchscreen, use the left circle to move and drag open space to look around. Touch wood or a stone and drag it with Cedar’s branch. Lift your finger to release. The branch and root buttons still work for climbing and pulling.
+
+At the first windfall, slide the log along the bank or jump over it. At the stone arch, stand on the bank and drag the end of the alder toward you. Cedar braces as you pull. Firm soil and a cone planted nearby give his roots more leverage. Moving the smaller stone changes the water around it. The passage opens once the timber is clear of the channel. You can also cross over the bridge.
+
+Open **Settings** to adjust sound, captions, camera movement, text size and rendering detail.
 
 ## Test and build
 

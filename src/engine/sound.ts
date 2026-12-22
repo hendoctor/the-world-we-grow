@@ -85,15 +85,24 @@ export class Soundscape {
     const rush =
       (open ? 1 : 0.31) * (1 - local) +
       (0.19 + 0.77 * (reach?.field.flux ?? 0) + 0.24 * (reach?.surge ?? 0)) * local
-    const hit = trail.water.at(-1)
-    if (hit && this.lastWater !== hit.at && trail.now - hit.at < 0.17 && hit.motion !== 'debris') {
+    if (this.lastWater > trail.now) this.lastWater = -1
+    const hit = trail.audibleWater(this.lastWater)
+    if (hit) {
       this.lastWater = hit.at
       const amount = hit.amplitude
-      const side = clamp((hit.position.x - a.x) * 0.72, -0.61, 0.61)
+      const side = clamp(
+        ((hit.position.x - a.x) * Math.cos(game.view.yaw) +
+          (hit.position.z - a.z) * Math.sin(game.view.yaw)) *
+          0.72,
+        -0.61,
+        0.61,
+      )
       this.hiss(1710 + amount * 1680, 0.084 + amount * 0.24, amount * 0.079, side)
       if (hit.motion === 'landing') {
         this.hiss(485, 0.29, 0.108 * amount, -side, 0.018)
         this.tone(211, 492, 0.169, 0.043 * amount, side, 0.086)
+      } else if (hit.motion === 'launch') {
+        this.tone(309, 708, 0.104, 0.025, side, 0.025)
       }
     }
     // The same measured contact that bends the leaves carries a short,
@@ -160,13 +169,15 @@ export class Soundscape {
         this.tone(237 + 13 * r, 161, 0.112, 0.026, -pan, 0.042)
       }
     } else if (kind === 'step' || kind === 'land' || kind === 'jump') {
-      if (t - this.lastStep < 0.17) return
+      // Wet footfalls come from the moving water itself. Keep only the
+      // low wooden impact for take-off or landing under that splash.
+      if (kind === 'step' && (wet || t - this.lastStep < 0.17)) return
       this.lastStep = t
       const heavy = kind === 'land' ? 1.7 : kind === 'jump' ? 1.26 : 1
-      this.hiss(wet ? 1390 : 620, wet ? 0.14 : 0.088, 0.078 * heavy, pan)
       this.tone(116 + r * 35, 48, 0.116, 0.029 * heavy, pan)
+      if (wet) return
+      this.hiss(620, 0.088, 0.078 * heavy, pan)
       this.hiss(3300, 0.12, 0.019 * heavy, pan, 0.042)
-      if (wet) this.tone(420 + r * 360, 920, 0.055, 0.022, pan, 0.024)
     } else if (kind === 'grip' || kind === 'brace') {
       // Damped, close contact. No sampled effects or bright reward chimes.
       this.hiss(wet ? 870 : 445, 0.18, 0.066, pan)

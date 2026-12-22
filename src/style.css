@@ -758,6 +758,28 @@ select {
 }
 #sight.loose { background: #ffd074; border-radius: 25%; transform: translate(-50%,-50%) rotate(45deg) }
 #sight.held { background: #2544289c; border-color: var(--gold); width:1rem;height:1rem }
+#sight.direct {
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 2px solid var(--gold);
+  border-radius: 50%;
+  background: #142c1b26;
+  box-shadow: 0 0 0 1px #1a2c23b8, inset 0 0 0 1px #1a2c23a6;
+  transform: translate(-50%, -50%);
+}
+#sight.direct.held {
+  width: 1rem;
+  height: 1rem;
+  border-color: #c6f5b1;
+  background: #21472d88;
+}
+#sight.direct.resisting { border-color: var(--gold); }
+body.mobile #sight.direct.held {
+  /* The rim remains visible around the fingertip. */
+  width: 2.6rem;
+  height: 2.6rem;
+  background: transparent;
+}
 #fork {
   position: absolute;
   transform: translate(-50%, -50%);

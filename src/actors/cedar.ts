@@ -285,6 +285,14 @@ export class Cedar {
       load = branch.tension,
       recoil = branch.rebound * move
     const run = clamp((speed - h.speed) / 2.3)
+    // Catch the body's weight on the supporting roots, then uncoil.
+    // The contact stays on the ground and the camera stays level.
+    const compression = move * smooth(0.24, 1, a.impact)
+    const spring = move * Math.sin(Math.PI * clamp(a.impact / 0.46))
+    const bank =
+      a.grounded && !a.grip && !branch.busy
+        ? clamp((a.vx * Math.cos(a.yaw) + a.vz * Math.sin(a.yaw)) / (h.speed * 2), -1, 1)
+        : 0
     const pullingFork = branch.shapeId !== undefined && branch.shapeId !== WIND
     const climbing = game.traverse.mode === 'climb'
     const counter = move * a.extension * (game.traverse.hanging ? 0.037 : pullingFork ? 0.158 : 0.051)
@@ -295,6 +303,8 @@ export class Cedar {
     const down =
       0.125 * smooth(0, 1, a.grip) +
       0.081 * a.impact +
+      0.058 * compression -
+      0.028 * spring +
       move * (0.028 * Math.sin(Math.PI * a.grip) + 0.032 * load)
     const body = v(a.x, a.y + bob - down, a.z)
     // Preserve Cedar in the creek and sun cameras even when the main
@@ -305,7 +315,11 @@ export class Cedar {
     })
     this.trunk.position.copy(body)
     const tuck = crownTuck(a, s)
-    this.trunk.scale.set(s * (1 - 0.52 * tuck), s * (1 - tuck), s * (1 - 0.52 * tuck))
+    this.trunk.scale.set(
+      s * (1 - 0.52 * tuck),
+      s * (1 - tuck) * (1 - 0.029 * compression),
+      s * (1 - 0.52 * tuck),
+    )
     this.trunk.rotation.order = 'YXZ'
     this.trunk.rotation.y = -a.yaw
     this.trunk.rotation.x =
@@ -313,7 +327,8 @@ export class Cedar {
       (game.traverse.hanging ? -0.083 : 0) +
       (game.traverse.mantling ? -0.12 : 0) -
       0.056 * stride -
-      0.088 * run +
+      0.104 * run -
+      0.045 * compression +
       0.084 * load -
       0.073 * a.strain +
       0.053 * windup -
@@ -321,7 +336,8 @@ export class Cedar {
       move * 0.016 * Math.sin(seconds * 1.5) * (1 - a.grip)
     this.trunk.rotation.z =
       move * (Math.cos(a.gait * TAU) * stride * 0.042 + Math.sin(seconds * 0.92) * 0.016) * (1 - a.grip) -
-      0.05 * windup +
+      0.05 * windup -
+      0.078 * bank * move +
       (climbing ? 0.051 * move * Math.sin(game.ticks * 0.192) : 0) +
       counter
     const front = v(Math.sin(yaw), 0, -Math.cos(yaw))
@@ -400,6 +416,25 @@ export class Cedar {
     const closing = move * Number(pullingFork) * (0.22 * caught - 0.27 * Math.sin(Math.PI * t))
     lateral.applyAxisAngle(tangent, closing)
     const normal = v().crossVectors(lateral, tangent).normalize()
+    // A log is much thicker than a stick. Seat the three existing twigs
+    // around its moving cross-section, with two above and one opposing.
+    // Blend out at end-on angles where that section appears edge-on.
+    const member = branch.direct && branch.target?.anchor?.h
+    let wrap
+    if (member && !member.stone && t > 0.72) {
+      const bodies = game.contacts.bodies
+      const axis = v().subVectors(bodies.point(member, 1), bodies.point(member, 0)).normalize()
+      const near = v().subVectors(base, this.tip).projectOnPlane(axis)
+      const scale = smooth(0.12, 0.58, near.length()) * smooth(0.72, 1, t)
+      const over = v().crossVectors(axis, near.normalize())
+      const facing = over.dot(normal)
+      if (facing < 0) {
+        over.negate()
+        axis.negate()
+      }
+      const weight = scale * smooth(0.12, 0.42, Math.abs(facing))
+      if (weight) wrap = { axis, near, over, weight, r: Math.min(0.43, member.r) + 0.028 }
+    }
     // Bring the fingers down to twig scale on a close, first-person grip.
     // Their point of contact stays fixed even on a steep climb.
     const curl = 1 - 0.47 * closeGrip
@@ -414,20 +449,34 @@ export class Cedar {
       const grasp = pullingFork ? t : 0
       const width = 0.084 + 0.068 * t + 0.061 * grasp * (1 - 0.23 * caught)
       const length = 0.092 + 0.114 * t + 0.032 * grasp
-      this.fingers[i](
-        [
-          along(-0.14, 0, 0),
-          along(-0.067, width * 0.57, 0.038),
-          along(0.045, width, 0.062 + grasp * 0.047),
-          along(length * 0.76, width * (1.25 - 0.45 * caught), 0.049 + 0.039 * grasp),
-          along(
-            length - (0.077 + 0.108 * grasp) * caught,
-            width * (1.43 - 1.32 * caught),
-            0.013 - 0.057 * caught,
-          ),
-        ],
-        s * (1 - 0.32 * closeGrip),
-      )
+      const points = [
+        along(-0.14, 0, 0),
+        along(-0.067, width * 0.57, 0.038),
+        along(0.045, width, 0.062 + grasp * 0.047),
+        along(length * 0.76, width * (1.25 - 0.45 * caught), 0.049 + 0.039 * grasp),
+        along(
+          length - (0.077 + 0.108 * grasp) * caught,
+          width * (1.43 - 1.32 * caught),
+          0.013 - 0.057 * caught,
+        ),
+      ]
+      if (wrap) {
+        const { axis, near, over, weight, r } = wrap
+        const arc = (i === 2 ? -1 : 1) * (1.48 + 1.01 * caught)
+        const surface = v()
+        for (let j = 0; j < points.length; j++) {
+          const u = j / (points.length - 1)
+          const angle = u * arc
+          const spread = side * Math.min(0.16, 0.6 * r) * smooth(0, 0.72, u)
+          surface
+            .copy(this.tip)
+            .addScaledVector(near, r * Math.cos(angle))
+            .addScaledVector(over, r * Math.sin(angle))
+            .addScaledVector(axis, spread)
+          points[j].lerp(surface, weight)
+        }
+      }
+      this.fingers[i](points, s * (1 - 0.32 * closeGrip))
     }
     this.wood.changed()
     // Carry a spray of needles back along the flexing limb as it grows.

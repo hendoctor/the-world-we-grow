@@ -87,10 +87,10 @@ export class ContactView {
       const e = trail.water[n],
         t = trail.now - e.at
       if (t < 0 || t >= e.lifetime) continue
-      const { x, z } = e.position
       const dir = e.direction
       const energy = e.amplitude * (still ? 0.64 : 1)
       const centre = e.centre ?? e.position
+      const { x, z } = centre
       const age = t / e.lifetime
       l.rings.value[rings].set(centre.x, centre.z, age, energy)
       l.strokes.value[rings++].set(dir.x, dir.z, e.reach, e.radial)
@@ -112,8 +112,9 @@ export class ContactView {
         const y = 0.035 + rise * t - 4.905 * t * t
         if (y <= 0.027) continue
         const d = 0.29 + 0.18 * energy + t * (1.14 + random * 2.03) * energy
-        const dx = Math.cos(angle) * d + e.velocity.x * t * 0.24
-        const dz = Math.sin(angle) * d + e.velocity.z * t * 0.24
+        const carry = e.motion === 'sprint' ? -0.095 : 0.24
+        const dx = Math.cos(angle) * d + e.velocity.x * t * carry
+        const dz = Math.sin(angle) * d + e.velocity.z * t * carry
         const size = (0.011 + 0.024 * random) * clamp(1.34 - age * 1.7) * Math.min(1, 1.54 * energy)
         const crest = sheet ? clamp((0.43 - t) * 8) : 0
         for (let k = count * vertices; k < (count + 1) * vertices; k++) {

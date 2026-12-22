@@ -375,11 +375,20 @@ export class Contacts {
       impulseY,
     })
   }
-  clear(from: Point, end: Point, offset: number, ignore?: Hold, thickness = 0.078, checkMembers = false) {
+  clear(
+    from: Point,
+    end: Point,
+    offset: number,
+    except?: Hold | 'windfall',
+    thickness = 0.078,
+    checkMembers = false,
+  ) {
+    const ignore = except === 'windfall' ? undefined : except
     const d = distance(from, end)
     if (d < 0.05) return true
     const ray = unit(sub(end, from))
     for (const c of bodies(this.land, from, offset, d + 0.75)) {
+      if (c.id === 'windfall' && except === 'windfall') continue
       if (c.source && (c.source === ignore?.source || (c.source === ignore?.host && ignore.kind === 'stem')))
         continue
       const hit = cast(from, ray, thickness, [c])
@@ -466,6 +475,19 @@ export class Contacts {
       } else t.point = p
     }
     return t.point
+  }
+  /** Resolve the press against live bodies on the simulation tick. A stale
+   * screen hit must never reach through a wall or pull a distant object. */
+  grab(a: Actor, offset: number, id: string, u: number): Anchor | undefined {
+    const h = this.plan.byId.get(id)
+    if (!h?.mass || !Number.isFinite(u) || u < 0 || u > 1) return
+    const p = this.bodies.point(h, u)
+    const t: Anchor = { h, point: p, normal: unit(sub(a, p)), u, y: p.y }
+    const point = this.refresh(t)
+    const start = hand(a)
+    if (length3(start, point) > reach || !inBounds(point.x, point.z)) return
+    if (point.y < this.ground(point.x, point.z) - 0.25) return
+    if (this.clear(start, point, offset, h, 0.078, true)) return t
   }
   /** A high, exposed bank lip can take a root without becoming a loose
    * body. This is a fallback after authored and geometric targets. Keep

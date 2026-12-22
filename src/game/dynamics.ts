@@ -3,7 +3,17 @@ import { type Point, type XZ, distance, clamp } from './math'
 import { STEP, type Actor } from './contracts'
 import { riverbed, inBounds, FARM, REGION, middle, width } from '../world/basin'
 import { roadway } from '../world/landmarks'
-import { axisX, bridgeLog, BridgeReach, creekWet, inReach, soffit, throat } from '../world/bridge'
+import {
+  axisX,
+  bridgeLog,
+  BridgeReach,
+  creekWet,
+  inReach,
+  soffit,
+  solidDebris,
+  throat,
+  trunkRadius,
+} from '../world/bridge'
 import { type Contact, impactResponse, ContactTrail, normal } from './response'
 import { centre, pointAt, span, bridgeDeck, type Hold, type Inventory } from '../world/inventory'
 
@@ -29,7 +39,7 @@ if (typeof document === 'undefined') await prepared
 export type Rotation = { x: number; y: number; z: number; w: number }
 export type Pose = { p: Point; q: Rotation }
 export type Change = [string, number, number, number, number, number, number, number, 0 | 1]
-type Live = { h: Hold; body: R.RigidBody; age: number; quiet: number; wet: boolean }
+type Live = { h: Hold; body: R.RigidBody; age: number; quiet: number; wet: boolean; placed?: boolean }
 export type Disturbance = 'splinter' | 'clatter' | 'splash' | 'tumble'
 type Hit = { h: Hold; speed: Point; impulse: number }
 const idq = { x: 0, y: 0, z: 0, w: 1 }
@@ -115,6 +125,7 @@ export class Dynamics {
   private colliders = new Map<number, Hold>()
   private pieces = new Map<string, R.RigidBody>()
   private player?: R.RigidBody
+  private guarding = false
   private origin?: XZ
   private idle = 0
   private time = 0
@@ -255,11 +266,12 @@ export class Dynamics {
   }
 
   private build(a: Actor, staged = false) {
-    const keep = [...this.active.values()].map(({ body, h, age, quiet, wet }) => ({
+    const keep = [...this.active.values()].map(({ body, h, age, quiet, wet, placed }) => ({
       h,
       age,
       quiet,
       wet,
+      placed,
       v: body.linvel(),
       w: body.angvel(),
     }))
@@ -301,6 +313,7 @@ export class Dynamics {
     const player = (this.player = w.createRigidBody(
       R.RigidBodyDesc.kinematicPositionBased().setTranslation(a.x, a.y + 0.97, a.z),
     ))
+    this.guarding = false
     w.createCollider(R.ColliderDesc.capsule(0.55, 0.35).setFriction(0.22), player)
     const list = this.nearby(a, 14)
     if (staged && !keep.length) {
@@ -317,7 +330,14 @@ export class Dynamics {
       body.setBodyType(R.RigidBodyType.Dynamic, true)
       body.setLinvel(row.v, true)
       body.setAngvel(row.w, true)
-      this.active.set(row.h.id, { h: row.h, age: row.age, quiet: row.quiet, wet: row.wet, body })
+      this.active.set(row.h.id, {
+        h: row.h,
+        age: row.age,
+        quiet: row.quiet,
+        wet: row.wet,
+        placed: row.placed,
+        body,
+      })
     }
     this.liveIsland = true
   }
@@ -583,7 +603,16 @@ export class Dynamics {
   }
   /** A force-limited spring pulls the actual point under Cedar's fingers.
    * Heavy pieces drag, light ones can hang. Offset grips create torque. */
-  pull(a: Actor, h: Hold, u: number, goal: Point, capacity: number, lift: boolean, justFreed: boolean) {
+  pull(
+    a: Actor,
+    h: Hold,
+    u: number,
+    goal: Point,
+    capacity: number,
+    lift: boolean,
+    justFreed: boolean,
+    direct = false,
+  ) {
     if (!this.available) return this.tow(a, h, u, goal, capacity)
     this.prepare(a)
     const body = this.active.get(h.id)?.body ?? this.wake(h)
@@ -593,29 +622,56 @@ export class Dynamics {
     const error = delta(goal, hit),
       v = body.linvel()
     const mass = h.mass
-    const force = norm(delta(norm(error, lift ? 69 : 37), norm(v, lift ? 14 : 7.7)), mass)
-    force.y = lift ? force.y + mass * 9.81 : clamp(force.y, -mass * 1.8, mass * 4.2)
+    // Dampen the material point under the fingers. Using centre velocity
+    // alone lets a long beam keep spinning around a stationary pointer.
+    const velocity = direct ? plus(v, cross(body.angvel(), delta(hit, body.translation()))) : v
+    const stiffness = direct ? (lift ? 215 : 116) : lift ? 69 : 37
+    const damping = direct ? (lift ? 25 : 16) : lift ? 14 : 7.7
+    const force = norm(delta(norm(error, stiffness), norm(velocity, damping)), mass)
+    if (direct && !lift) {
+      // The hand can lift the near end over gravel, while the far end
+      // stays weighted. Avoid losing all upward support on a long pull.
+      const cap = capacity * (1 + a.grip * 0.72)
+      const horizontal = Math.min(1, cap / Math.max(0.01, Math.hypot(force.x, force.z)))
+      force.x *= horizontal
+      force.z *= horizontal
+      force.y = mass * clamp(44 * error.y - 8.5 * velocity.y, -1.8, 8.8)
+    } else force.y = lift ? force.y + mass * 9.81 : clamp(force.y, -mass * 1.8, mass * 4.2)
     // A declared hand-liftable load must actually clear gravity. Body
     // weight supports that load. The horizontal ground pull is separate.
-    const grip = lift ? Math.max(capacity, mass * 16) : capacity
+    const grip = lift
+      ? Math.max(capacity, mass * (direct ? 36 : 16))
+      : direct
+        ? capacity * (1 + 1.04 * a.grip)
+        : capacity
     const limit = Math.min(1, grip / Math.max(length(force), 0.01))
     const impulse = norm(force, STEP * limit)
-    const application = pointAt(body.translation(), hit, lift ? 0.14 : h.lodged ? 0.86 : 0.46)
+    const application = pointAt(
+      body.translation(),
+      hit,
+      lift ? 0.14 : h.lodged ? (direct ? 0.68 : 0.86) : 0.46,
+    )
     body.applyImpulseAtPoint(impulse, application, true)
     if (justFreed && (attached(h) || h.lodged)) {
       const horizontal = Math.hypot(error.x, error.z)
+      const kick = direct ? Math.min(1.94, horizontal * 1.85) : 1.65
       if (horizontal > 0.01)
         body.applyImpulseAtPoint(
           {
-            x: (error.x * mass * 1.65) / horizontal,
+            x: (error.x * mass * kick) / horizontal,
             y: mass * 0.44,
-            z: (error.z * mass * 1.65) / horizontal,
+            z: (error.z * mass * kick) / horizontal,
           },
           hit,
           true,
         )
     }
     const live = this.active.get(h.id)!
+    if (live.placed && !direct) {
+      body.setAngularDamping(1.45)
+      body.setLinearDamping(0.57)
+    }
+    live.placed = direct
     live.age = live.quiet = 0
     return true
   }
@@ -635,6 +691,10 @@ export class Dynamics {
     body.setLinvel(zero, false)
     body.setAngvel(zero, false)
     body.setBodyType(R.RigidBodyType.Fixed, false)
+    if (live.placed) {
+      body.setAngularDamping(1.45)
+      body.setLinearDamping(0.57)
+    }
     if (quantized) {
       this.changed.set(h.id, quantized)
       body.setTranslation(quantized.p, false)
@@ -706,6 +766,7 @@ export class Dynamics {
     }
     this.idle = 0
     this.player!.setNextKinematicTranslation({ x: a.x, y: a.y + 0.97, z: a.z })
+    let guard = false
     const speeds = new Map<string, Point>()
     for (const [id, live] of this.active) {
       const b = live.body,
@@ -713,6 +774,20 @@ export class Dynamics {
         v = b.linvel()
       speeds.set(id, v)
       const h = live.h
+      if (live.placed) {
+        guard ||= solidDebris(h)
+        const released = held !== id
+        // A fork opens without kicking the piece. Keep its momentum,
+        // but shed spin and the last fraction of hand speed on release.
+        // On the bank the rough bark should settle instead of slowly
+        // rolling back into the opening. Keep the current free to turn it.
+        b.setAngularDamping(!released ? 3.8 : h.lodged && !live.wet ? 16 : 6.8)
+        if (released && !live.age) {
+          const spin = b.angvel()
+          b.setLinvel(norm(v, Math.min(0.78, (h.lodged ? 3.15 : 4.6) / Math.max(0.01, length(v)))), true)
+          b.setAngvel(norm(spin, Math.min(0.66, 2.2 / Math.max(0.01, length(spin)))), true)
+        }
+      }
       const floating = !h.stone && this.reach && inReach(p)
       const both = floating ? [this.point(h, 0.12), this.point(h, 0.88)] : [p]
       const wet = floating
@@ -764,9 +839,17 @@ export class Dynamics {
         }
         live.wet = true
       } else {
-        if (live.wet) b.setLinearDamping(0.57)
+        if (live.placed && held !== id) b.setLinearDamping(h.lodged ? 6 : 3.8)
+        else if (live.wet || live.placed) b.setLinearDamping(0.57)
         live.wet = false
       }
+    }
+    // A timber collider is inset from its bark, especially at the cut
+    // ends. Give the kinematic trunk room for that taper while a dragged
+    // beam settles, or each overlap correction pushes Cedar down the bank.
+    if (guard !== this.guarding) {
+      this.player!.collider(0).setRadius(guard ? trunkRadius + 0.25 : 0.35)
+      this.guarding = guard
     }
     this.world!.step(this.events!)
     // Collect first, change body types only outside the Rapier callback.

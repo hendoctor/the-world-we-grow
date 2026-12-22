@@ -4,6 +4,14 @@ export const STEP = 1 / 60
 export const WORLD_ID = 'rain-creek' as const
 export const CEDAR = 'cedar' as const
 export type Action = 'jump' | 'root' | 'reach' | 'plant' | 'look' | 'listen'
+/** Local pointer input. A grip selects a material point along one member.
+ * The desired translation is relative to that point at press time. */
+export interface Grip {
+  id: string | number
+  u: number
+  start: boolean
+  offset: Point
+}
 export interface Intent {
   move: XZ
   yaw: number
@@ -15,6 +23,7 @@ export interface Intent {
   tap: boolean
   /** Pressing a projected fork supplies its id. Simulation rechecks the target. */
   hook?: number
+  grip?: Grip
   /** Live horizontal camera half-angle in first person. Never saved. */
   aimWidth?: number
   cancelReach?: boolean

@@ -78,6 +78,7 @@ export interface Windfall {
   speed: number
   linked: boolean
   blocked: boolean
+  manual?: boolean
 }
 export const stillLog = (): Windfall => ({ offset: 0, speed: 0, linked: false, blocked: false })
 
@@ -85,27 +86,39 @@ export const stillLog = (): Windfall => ({ offset: 0, speed: 0, linked: false, b
  * Swept leading cap prevents the windfall pushing through its operator. */
 function roll(log: Windfall, a: Actor, branch: Branch) {
   const body = logBody(log.offset)
-  log.linked = branch.driving && a.grounded && log.offset < travel
+  const goal = branch.direct?.roll
+  log.linked = branch.driving && a.grounded && (goal !== undefined || log.offset < travel)
   const driving = log.linked && a.grip === 1
-  log.speed = approach(
-    log.speed,
-    driving ? 1.26 + traits(a.growth).mass * 0.004 : 0,
-    STEP * (driving ? 3.2 : 5.6),
-  )
+  if (driving) log.manual = goal !== undefined
+  const remaining = goal === undefined ? travel - log.offset : goal - log.offset
+  const speed =
+    goal === undefined
+      ? 1.26 + traits(a.growth).mass * 0.004
+      : Math.abs(remaining) < 0.002
+        ? 0
+        : clamp(remaining * 9, -3.9, 3.9)
+  const rate = log.manual ? (driving ? 14 : 22) : driving ? 3.2 : 5.6
+  log.speed = approach(log.speed, driving ? speed : 0, STEP * rate)
   log.blocked = false
-  if (log.speed > 0) {
-    const delta = sub(a, body.b),
-      ahead = dot(delta, axis),
+  if (log.speed !== 0) {
+    // Either end can lead when reversing a drag. Sweep that end along the
+    // track, taking up slack without crossing Cedar or snapping to a cursor.
+    const sign = Math.sign(log.speed)
+    const delta = sub(a, sign > 0 ? body.b : body.a),
+      ahead = sign * dot(delta, axis),
       across = dot(delta, perp(axis))
     const pad = radius + body.radius
     const free =
       ahead > 0 && Math.abs(across) < pad
         ? Math.max(0, ahead - Math.sqrt(pad * pad - across * across) - 1e-5)
         : Infinity
-    const wanted = Math.min(travel - log.offset, log.speed * STEP)
-    log.offset = Math.min(travel, log.offset + Math.min(wanted, free))
+    const edge = sign > 0 ? travel - log.offset : log.offset
+    const room =
+      driving && goal !== undefined && sign * remaining > 0 ? Math.min(edge, Math.abs(remaining)) : edge
+    const wanted = Math.min(room, Math.abs(log.speed) * STEP)
+    log.offset = clamp(log.offset + sign * Math.min(wanted, free), 0, travel)
     log.blocked = free < wanted
-    if (log.blocked || log.offset >= travel) log.speed = 0
+    if (log.blocked || wanted >= room) log.speed = 0
   }
   a.strain = approach(a.strain, driving ? 0.95 : Math.max(a.grip * 0.42, branch.tension * 0.69), STEP * 5.4)
 }
@@ -140,7 +153,8 @@ export function move(
     wasDown = a.grounded
   a.growth = approach(a.growth, a.growthGoal, dt * 0.06)
   a.impact = approach(a.impact, 0, dt * 4.1)
-  a.grip = approach(a.grip, cmd.brace && a.grounded ? 1 : 0, cmd.brace ? 1 / 16 : 1 / 10)
+  const plant = cmd.grip ? 1 / 8 : 1 / 16
+  a.grip = approach(a.grip, cmd.brace && a.grounded ? 1 : 0, cmd.brace ? plant : 1 / 10)
   a.extension = branch.busy
     ? branch.extension
     : approach(a.extension, cmd.reach ? 1 : 0, cmd.reach ? 1 / 14 : 1 / 12)
@@ -176,10 +190,13 @@ export function move(
   // itself is rate-limited, including when releasing the stick mid-jump.
   const speedIn = length(vel)
   const wanted = length(target)
+  // Reach the existing safe stride sooner on dry ground. Keep the
+  // resistance of a water start, especially when nudging a loose log.
+  const acceleration = a.sprinting ? (onWet ? 75 : 88) : onWet ? 47 : 53
   let next: XZ
   if (wasDown) {
-    const brake = cmd.brace ? 126 : speedIn > m.speed ? 86 : 52
-    const rate = wanted < speedIn ? brake : a.sprinting ? 75 : 47
+    const brake = cmd.brace ? 132 : speedIn > m.speed ? 112 : 64
+    const rate = wanted < speedIn ? brake : acceleration
     const pace = approach(speedIn, wanted, dt * rate)
     next = mul(unit(wanted > 0 ? target : vel), pace)
   } else {
@@ -225,7 +242,7 @@ export function move(
       if (a.grounded && wanted > 0 && length(n) > 0) {
         const along = add(target, n, -dot(target, n))
         const axis = unit(along)
-        const pace = Math.max(0, dot(vel, axis)) + (a.sprinting ? 75 : 47) * dt
+        const pace = Math.max(0, dot(vel, axis)) + acceleration * dt
         tangent = mul(axis, Math.min(length(along), pace))
       }
       step = slide(a, tangent, radius, dt, solid)
@@ -285,7 +302,7 @@ export function move(
         : speed > 0.12
           ? Math.atan2(a.vx, -a.vz)
           : a.yaw
-  const turn = branch.target || a.grip ? 0.098 : 0.31
+  const turn = branch.direct ? 0.21 : branch.target || a.grip ? 0.098 : a.grounded ? 0.46 : 0.31
   a.yaw = wrap(a.yaw + clamp(wrap(yaw - a.yaw), -turn, turn))
   return effects
 }

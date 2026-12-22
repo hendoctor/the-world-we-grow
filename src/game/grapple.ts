@@ -1,9 +1,9 @@
 import { type Anchor, hand, length3, reach } from './contacts'
 import type { Adventure } from './adventure'
 import type { Actor, Intent, Surface } from './contracts'
-import { add, cast, forward, gap, nearest, sub, unit } from './collision'
+import { add, cast, dot, forward, gap, nearest, sub, unit } from './collision'
 import { bodies, logBody, traits, travel } from './motion'
-import { direction, clamp, distance, mix, smooth, wrap, random, type Point } from './math'
+import { direction, clamp, distance, mix, smooth, wrap, random, type Point, type XZ } from './math'
 import { onPath, REGION } from '../world/basin'
 import { stemAt, stemLean } from '../world/landmarks'
 
@@ -65,6 +65,30 @@ function handhold(g: Adventure, displacement = 0) {
   return { x: p.x, y: g.land.floor(p.x, p.z) + 0.7 - 0.08 * u, z: p.z }
 }
 
+/** The first trail obstacle has its own swept track and save field. Keep
+ * the fingers on the selected section as that span slides along the bank. */
+export function windPoint(g: Adventure, u: number, centre = false) {
+  const { a, b, radius } = logBody(g.log.offset)
+  const x = mix(a.x, b.x, u),
+    z = mix(a.z, b.z, u)
+  return { x, y: g.land.floor(x, z) + (centre ? radius : 0.7 - 0.08 * u), z }
+}
+
+export function gripTarget(g: Adventure, id: string | number, u: number): Target | undefined {
+  if (typeof id === 'string') {
+    const anchor = g.contacts.grab(g.actor, g.log.offset, id, u)
+    if (anchor) return { id, point: anchor.point, anchor }
+  } else if (id === WIND && g.actor.grounded && u >= 0 && u <= 1) {
+    const point = windPoint(g, u)
+    if (
+      length3(hand(g.actor), point) <= reach &&
+      distance(g.actor, point) >= 0.54 &&
+      reachLimit(g, point, true) >= 1
+    )
+      return { id, point }
+  }
+}
+
 /** Conservative swept line with a small allowance for the fork. Stop a
  * miss on the near side of bark, stone or a rising bank. A valid log grip
  * alone may reach the top of the moving windfall. */
@@ -109,6 +133,9 @@ export class Branch {
   result: Result = 'open'
   target?: Target
   end?: Point
+  /** Original grip point in world space, present only for a live pointer. */
+  direct?: Point & { from: XZ; moved: boolean; u: number; roll?: number }
+  private fastReturn = false
   age = 0
   extension = 0
   private returning = 0
@@ -135,7 +162,9 @@ export class Branch {
     return !!this.target && this.age >= beat.contact && !this.returning
   }
   get driving() {
-    return this.caught && this.age >= beat.load && this.target?.id === WIND
+    return (
+      this.caught && this.age >= beat.load && this.target?.id === WIND && (!this.direct || this.direct.moved)
+    )
   }
   /** Preserve only the curve and finger pose as the branch retracts.
    * A released grip can no longer exert force or grant a story action. */
@@ -220,6 +249,8 @@ export class Branch {
     }
   }
   cancel(why: Result = 'released') {
+    if (this.direct) this.fastReturn = true
+    this.direct = undefined
     this.queued = undefined
     this.recast = false
     if (!this.busy || this.returning) return
@@ -232,6 +263,8 @@ export class Branch {
     this.feedback = why === 'released' ? 20 : 63
   }
   reset() {
+    this.direct = undefined
+    this.fastReturn = false
     this.age = this.extension = this.returning = this.feedback = 0
     this.phase = 'idle'
     this.released = undefined
@@ -249,6 +282,36 @@ export class Branch {
     if (g.gesture) {
       this.reset()
       return
+    }
+    // A direct grip lasts exactly as long as its owner. It cannot turn
+    // into a tap latch, an auto-recast, or a climb when the pointer lifts.
+    const delta = input.grip?.offset
+    const grip = delta && Number.isFinite(delta.x + delta.y + delta.z) ? input.grip : undefined
+    if (this.direct && (!grip || grip.id !== this.target?.id)) this.cancel()
+    if (grip) {
+      press = false
+      if (grip.start && !input.cancelReach && !g.traverse.hanging) {
+        const target = gripTarget(g, grip.id, grip.u)
+        if (target) {
+          const transfer = this.target?.id === grip.id && this.caught
+          this.reset()
+          g.traverse.clear()
+          this.latched = false
+          const start = target.anchor ? g.contacts.bodies.point(target.anchor.h, grip.u) : target.point
+          this.logAt = g.log.offset
+          this.direct = { ...start, from: { x: a.x, z: a.z }, moved: false, u: grip.u }
+          this.target = target
+          this.phase = transfer ? 'hold' : 'windup'
+          this.age = transfer ? beat.pull : beat.coil - 2
+          this.result = transfer ? (target.anchor ? 'surface' : 'log') : 'open'
+        }
+      }
+      if (this.direct && grip.id === WIND) {
+        const { a, b } = logBody(this.logAt)
+        const along = dot(grip.offset, unit(sub(b, a)))
+        this.direct.roll = clamp(this.logAt + along, 0, travel)
+        this.direct.moved ||= Math.abs(this.direct.roll - this.logAt) > 0.04
+      }
     }
     if (
       this.recast &&
@@ -308,7 +371,7 @@ export class Branch {
     }
     // Both edges can arrive before one display frame. A long release
     // must never be reinterpreted as a one-tick tap in this case.
-    if (this.target?.anchor && input.reachRelease === 'hold') this.cancel()
+    if (!this.direct && this.target?.anchor && input.reachRelease === 'hold') this.cancel()
     // A player beside the log can hold either button first, even after
     // reaching into the air. Draw the entire branch back before re-aiming.
     if (this.busy && !this.returning && !this.target && input.reach && input.brace && g.windfall) {
@@ -322,10 +385,11 @@ export class Branch {
       }
     }
     if (this.busy && !this.returning) {
-      this.age++
+      this.age += this.direct && this.age < beat.load ? 2 : 1
       const t = this.target
       if (t?.anchor) {
-        if (input.reachRelease === 'tap' || (!input.reach && this.age <= 12)) this.latched = true
+        if (!this.direct && (input.reachRelease === 'tap' || (!input.reach && this.age <= 12)))
+          this.latched = true
         if (!g.traverse.mantling) {
           t.point = g.contacts.refresh(t.anchor)
           this.end = { ...t.point }
@@ -333,10 +397,11 @@ export class Branch {
           else if (!g.contacts.clear(hand(a), t.point, g.log.offset, t.anchor.h)) this.cancel('blocked')
         }
       } else if (t) {
-        if (t.id === WIND) t.point = handhold(g, g.log.offset - this.logAt)
+        if (t.id === WIND)
+          t.point = this.direct ? windPoint(g, this.direct.u) : handhold(g, g.log.offset - this.logAt)
         this.end = { ...t.point }
         const d = distance(a, t.point)
-        if (t.id === WIND && g.log.offset >= travel) this.cancel()
+        if (t.id === WIND && !this.direct && g.log.offset >= travel) this.cancel()
         else if (d < 0.54) this.cancel('far')
         else if (Math.hypot(d, t.point.y - shoulder(a).y) > REACH + 0.08) {
           // A braced pull at the short end can move the log far enough to
@@ -368,15 +433,22 @@ export class Branch {
           this.feedback = 70
           g.cues.push({ kind: t ? 'catch' : 'miss', at: g.ticks })
         }
-        if (!input.reach && !this.latched && age >= (t?.anchor ? 13 : t?.bough ? beat.letGo : beat.load + 2))
+        if (
+          !this.direct &&
+          !input.reach &&
+          !this.latched &&
+          age >= (t?.anchor ? 13 : t?.bough ? beat.letGo : beat.load + 2)
+        )
           this.cancel(t ? 'released' : this.result)
       }
     }
     if (this.returning) {
-      const tick = this.returning++
+      const tick = this.returning
+      this.returning += this.fastReturn ? 2 : 1
       this.phase = tick < beat.draw ? 'return' : 'settle'
       this.extension = this.from * (1 - smooth(0, beat.draw, tick))
       if (tick >= beat.draw + beat.settle) {
+        this.fastReturn = false
         this.age = this.returning = 0
         this.phase = 'idle'
         this.released = undefined

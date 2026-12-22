@@ -8,7 +8,7 @@ import { type Anchor, purchase, vertical, hand, length3, reach } from './contact
 import { span, type Hold } from '../world/inventory'
 import { branchResponse } from './response'
 import { inReach } from '../world/bridge'
-import { inBounds } from '../world/basin'
+import { inBounds, riverbed } from '../world/basin'
 
 export type Effort =
   | 'idle'
@@ -30,6 +30,43 @@ export type MovementSound = 'climb' | 'mantle' | 'creak' | 'grind' | 'lift' | 's
 export const liftLimit = (a: Actor) => Math.round(25 + (a.growth - 0.5) * 36)
 const sideInput = (i: Intent) => clamp(dot(i.move, perp(forward(i.yaw))), -1, 1)
 const forwardInput = (i: Intent) => clamp(dot(i.move, forward(i.yaw)), -1, 1)
+const resistance = (h: Hold, loose: boolean) => (loose ? h.mass * (h.stone ? 4.2 : 3.6) : h.force)
+
+/** On a deliberate pull Cedar plants roots where he stands. Steering
+ * remains available to walk a load, or to find firmer ground. */
+export function rootForDrag(g: Adventure, input: Intent) {
+  const h = g.branch.target?.anchor?.h
+  if (!input.grip || !g.branch.direct || Math.hypot(input.move.x, input.move.z) > 0.1) return false
+  if (!h) return g.branch.direct.roll !== undefined && g.branch.direct.moved
+  const loose = h.kind === 'drift' || g.contacts.bodies.changed.has(h.id)
+  return resistance(h, loose) > 215 && Math.hypot(input.grip.offset.x, input.grip.offset.z) > 0.06
+}
+
+function dragGoal(a: Actor, h: Hold, start: Point, offset: Point, carry: boolean) {
+  const shoulder = hand(a)
+  // Resolve the horizontal reach before sampling the bank. A pointer can
+  // be outside the canvas, or far above a nearly horizontal sightline.
+  const across = start.x + offset.x - shoulder.x,
+    along = start.z + offset.z - shoulder.z
+  const limit = reach - 0.32
+  const extent = Math.min(1, limit / Math.max(0.01, Math.hypot(across, along)))
+  const x = shoulder.x + across * extent,
+    z = shoulder.z + along * extent
+  const bed = riverbed(x, z) + h.r
+  const y = carry
+    ? shoulder.y + 0.2
+    : h.mass <= liftLimit(a)
+      ? Math.min(shoulder.y + 1.55, Math.max(bed + 0.07, Math.min(start.y, 0), start.y + offset.y))
+      : Math.max(bed + 0.25 * a.grip, start.y)
+  // Leave room for the radius of the fingers and for a small overshoot.
+  // A pointer leaving the canvas does not fling the load across the map.
+  const ratio = Math.min(1, limit / Math.max(0.01, length3(shoulder, { x, y, z })))
+  return {
+    x: shoulder.x + (x - shoulder.x) * ratio,
+    y: shoulder.y + (y - shoulder.y) * ratio,
+    z: shoulder.z + (z - shoulder.z) * ratio,
+  }
+}
 export const leverage = (h: Hold, u: number) => {
   if (h.lodged) return 0.76 + 0.61 * Math.abs(2 * u - 1)
   switch (h.kind) {
@@ -56,6 +93,7 @@ export class Traverse {
   private anchored = false
   private loose = false
   private slip = 0
+  private resisted = 0
   freed = 0
   private obstructed = 0
   private boost = false
@@ -70,6 +108,7 @@ export class Traverse {
   clear() {
     this.mode = 'idle'
     this.slip =
+      this.resisted =
       this.effort =
       this.reel =
       this.steps =
@@ -132,23 +171,47 @@ export class Traverse {
     }
     if (this.boost && this.lifted) g.cue('lift')
     const pulling = input.brace || a.grip > 0.22
+    const start = g.branch.direct
+    // Walk a loose load with the stick or keyboard. The pointer controls
+    // the reach relative to that walk, never the camera or Cedar's feet.
+    const drag = input.grip?.offset
+    const offset = start &&
+      drag && {
+        x: drag.x + a.x - start.from.x,
+        y: drag.y,
+        z: drag.z + a.z - start.from.z,
+      }
+    const stroke = offset ? Math.hypot(offset.x, offset.y, offset.z) : 0
+    // Catch a loose piece in flight even if the finger stops at contact.
+    // Pressing a resting prop still leaves it untouched until a drag.
+    if (start && (stroke >= 0.035 || this.lifted || (canLift && this.loose && dyn.active.has(h.id))))
+      start.moved = true
+    if (start && !start.moved) {
+      this.mode = 'caught'
+      this.effort = this.weight = this.slip = 0
+      this.flex = undefined
+      return
+    }
     // Attached mortises need sustained load, unlike a rolling cobble.
     // The applied force grows with root purchase and distance from the joint.
-    const threshold = this.loose ? h.mass * (h.stone ? 4.2 : 3.6) : h.force
+    const threshold = resistance(h, this.loose || (!!offset && h.kind === 'drift'))
+    // A longer stroke lets the planted trunk lean into the jam. End
+    // grips and a bank cone still need much less travel than the middle.
+    const lean = offset && h.lodged && !this.loose ? 0.34 * a.grip * smooth(0.16, 1.24, stroke) : 0
     const { capacity, force, effort, yields } = branchResponse({
       footing: purchase[g.contacts.substrate(a, g.water, a.y)],
       grip: a.grip,
       growth: a.growth,
       seed: g.creek.purchase(a),
-      lever: this.loose && h.lodged ? 1 : leverage(h, t.u),
-      tension: smooth(19, 39, g.branch.age),
+      lever: this.loose && h.lodged ? 1 : leverage(h, t.u) + lean,
+      tension: offset ? 1 : smooth(19, 39, g.branch.age),
       yieldN: threshold,
     })
     this.effort = effort
-    this.weight = approach(this.weight, this.effort, STEP * 3)
+    this.weight = approach(this.weight, this.effort, STEP * (offset ? 18 : 3))
     if (!this.loose && (h.lodged || h.kind === 'post' || h.kind === 'rail' || h.kind === 'snag')) {
-      const dir = unit(sub(a, t.point)),
-        scale = (ahead > 0.32 ? -1 : 1) * this.weight
+      const dir = unit(offset ?? sub(a, t.point)),
+        scale = (!offset && ahead > 0.32 ? -1 : 1) * this.weight
       this.flex = {
         id: h.id,
         force: { x: dir.x * scale * 0.18, y: -this.weight * 0.079, z: dir.z * scale * 0.18 },
@@ -157,10 +220,15 @@ export class Traverse {
     }
     if (!this.loose && h.lodged) {
       dyn.stress(a, h, force, a)
-      this.slip = clamp(this.slip + STEP * (yields ? (force / threshold - 0.9) * 10 : -1.3))
+      const rate = offset ? 42 : 10
+      this.slip = clamp(this.slip + STEP * (yields ? (force / threshold - 0.9) * rate : -1.3))
     }
+    // Time spent holding still before the stroke isn't resistance. Give
+    // the roots a chance to seat before showing footing advice.
+    this.resisted = offset && !yields && stroke > 0.06 ? this.resisted + 1 : 0
     if (!yields || (!this.loose && (this.weight < 0.93 || (h.lodged && this.slip < 1)))) {
-      this.mode = this.warning ? 'heavy' : g.branch.age > 42 ? 'stuck' : 'strain'
+      const stuck = offset ? this.resisted >= 18 : g.branch.age > 42
+      this.mode = this.warning ? 'heavy' : stuck ? 'stuck' : 'strain'
       return
     }
     const first = !this.loose
@@ -169,6 +237,17 @@ export class Traverse {
     if (first && (h.kind === 'snag' || h.kind === 'rail' || h.kind === 'post')) this.freed = 46
     if (first) g.cue(h.stone ? 'grind' : 'creak')
     if (this.lifted && h.mass > liftLimit(a)) this.lifted = false
+    if (start && offset) {
+      const goal = dragGoal(a, h, start, offset, this.lifted)
+      const lift = liftable && (this.lifted || goal.y > riverbed(goal.x, goal.z) + h.r * 0.9)
+      if (!dyn.pull(a, h, t.u, goal, capacity, lift, first, true)) {
+        g.branch.cancel('blocked')
+        this.clear()
+        return
+      }
+      this.mode = lift && (this.lifted || goal.y > start.y + 0.28) ? 'lift' : 'drag'
+      return
+    }
     const push = ahead > 0.29 && !this.lifted
     const dir = forward(g.view.yaw),
       side = perp(dir)

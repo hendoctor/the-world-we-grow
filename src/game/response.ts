@@ -87,6 +87,8 @@ export function disturbance(c: Contact): Disturbance {
   const weight = 0.79 + 0.21 * sat(c.kg / 100)
   const drop = c.motion === 'landing' || c.motion === 'debris'
   const vertical = drop ? sat(-c.velocity.y / 5.25) : 0
+  const wake = c.material === 'water' && c.motion === 'sprint'
+  const ripple = c.material === 'water' && c.motion === 'walk'
   const amplitude =
     weight *
     (drop
@@ -101,9 +103,11 @@ export function disturbance(c: Contact): Disturbance {
     position: { x: c.position.x, y: c.position.y, z: c.position.z },
     direction: normal(c.direction),
     velocity: { ...c.velocity },
-    radial: drop ? 0.82 + 0.18 * vertical : c.motion === 'launch' ? 0.64 : 0.18,
+    // Walking leaves small round ripples. At speed most displaced water
+    // trails the advancing feet. Touchdown sends it out in every direction.
+    radial: drop ? 0.82 + 0.18 * vertical : c.motion === 'launch' ? 0.64 : wake ? 0.07 : ripple ? 0.51 : 0.18,
     amplitude,
-    reach: 0.41 + amplitude * (drop ? 2.08 : 1.68),
+    reach: 0.41 + amplitude * (drop ? 2.08 : wake ? 2.02 : 1.68),
     lifetime: 0.56 + 0.83 * amplitude,
     spray: amplitude < 0.25 ? 0 : Math.round(2 + (drop ? 62 : 32) * amplitude * amplitude),
   }
@@ -146,6 +150,19 @@ export class ContactTrail {
     list.push(value)
     if (list.length > (plants ? 6 : 8)) list.shift()
     return value
+  }
+  /** Keep a touchdown audible when a step or a floating stick strikes the
+   * surface in the same displayed frame. Never replay a backlog of wakes. */
+  audibleWater(since: number) {
+    let step: Disturbance | undefined
+    for (let i = this.water.length - 1; i >= 0; i--) {
+      const e = this.water[i]
+      if (e.at <= since || this.now - e.at >= 0.17) break
+      if (e.motion === 'debris') continue
+      if (e.motion === 'landing' || e.motion === 'launch') return e
+      if (!step && e.at - since >= (e.motion === 'sprint' ? 0.125 : 0.17)) step = e
+    }
+    return step
   }
   /** Sample in distance, so idle poses, pausing and render FPS do not emit
    * waves. A deep entry splashes at the surface, once, before the bed. */

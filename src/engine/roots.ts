@@ -4,7 +4,6 @@ import type { Adventure } from '../game/adventure'
 import { cast, gap, type Capsule } from '../game/collision'
 import { clamp, distance, mix, random, smooth, wrap, TAU, type XZ } from '../game/math'
 import { bodies, logBody, radius, traits } from '../game/motion'
-import { lead } from '../game/route'
 import { riverbed } from '../world/basin'
 import { houseBounds } from '../world/housePlan'
 import { Batch, at, radial, rgb, tint, v } from './geometry'
@@ -73,7 +72,7 @@ class Litter {
     const a = g.actor,
       r = random((Math.floor(a.x * 78 + a.z * 37) ^ 3782) >>> 0)
     this.began = time
-    const goal = g.aim && !g.gesture && !g.windfall && !g.near ? lead(a, g.aim) : undefined
+    const goal = g.aim && !g.gesture && !g.windfall && !g.near ? g.waypoint(g.aim) : undefined
     const angle = goal ? Math.atan2(goal.z - a.z, goal.x - a.x) : 0
     const ray = { x: Math.cos(angle), z: Math.sin(angle) }
     const span = goal ? Math.min(6.7, distance(a, goal), cast(a, ray, 0.1, obstacles)?.distance ?? 7) : 0
@@ -238,6 +237,7 @@ export class Roots {
     if (!reset && this.set && a.grip === 1 && a.grounded) return
     this.set = a.grip === 1 && a.grounded
     const holding = a.grounded && a.grip > 0
+    const pivot = Math.abs(wrap(a.yaw - this.yaw)) > 0.34
     if (!this.anchored || reset) this.yaw = a.yaw
     this.anchored = holding
     const h = traits(a.growth),
@@ -246,7 +246,7 @@ export class Roots {
       run = clamp((speed - h.speed) / 2.3)
     // Predict a landing ahead by half the stance and the full transfer.
     // Two transfers per gait cycle keep a short woody leg within reach.
-    const swingTicks = Math.round(mix(6, 4, run))
+    const swingTicks = Math.round(mix(6, pivot ? 3 : 4, run))
     const stride =
       holding || !a.grounded
         ? 0
@@ -274,7 +274,9 @@ export class Roots {
         a.y,
         a.z + span * Math.sin(angle) + a.vz * stride,
       )
-      if (reset || landing || !a.grounded || holding || distance(f.anchor, f.goal) > 2.35) {
+      // A fast reversal can move the next landing far across the body.
+      // Reset only for an actual displacement, never a change of heading.
+      if (reset || landing || !a.grounded || holding || distance(f.anchor, a) > 2.35) {
         if (!a.grounded) {
           f.goal.x = mix(f.goal.x, a.x, 0.21)
           f.goal.z = mix(f.goal.z, a.z, 0.21)
