@@ -295,9 +295,14 @@ export class Rig {
       dt,
       stable,
     )
-    const floorY = this.floorY.follow(a.y, a.grounded ? 23 : 39, dt, stable)
+    // Let the guardian rise within the frame while the horizon stays
+    // level. Keep close quarters and the first-person sight line tight.
+    const jumping = !first && !still && a.jumps > 0 && !nearBridge(a, 4) && !houseBounds(a, 3)
+    const floorY = this.floorY.follow(a.y, a.grounded ? 23 : jumping ? 18 : 39, dt, stable)
     let h = mix(eyes, height * 0.572, third)
-    h += clamp(floorY - a.y, -0.16, 0.16) + (still ? 0 : foot * (1 - 0.69 * third))
+    h +=
+      clamp(floorY - a.y, jumping ? -0.57 : -0.16, jumping ? 0.26 : 0.16) +
+      (still ? 0 : foot * (1 - 0.69 * third))
     const tunnel = tunnelWeight(a)
     h = mix(h, Math.min(h, mix(1.79, 1.52, third)), tunnel)
     const pivot = v(a.x, a.y + h, a.z)

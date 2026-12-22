@@ -14,6 +14,13 @@ const halfDeck = 4.44,
 const bank = 2.35,
   rampEnd = 5.47
 const lip = 3.465
+// A jump out of the channel can rise above the deck threshold while
+// still facing solid masonry. Keep the approach on its original level
+// through both impulses. A walk or jump on the ramps uses their height.
+export function belowDeck(p: Point & { launchY?: number }) {
+  const level = bank - 0.24
+  return p.y < level || (p.launchY !== undefined && p.launchY < level && Math.abs(p.x - roadway) < halfDeck)
+}
 export const nearBridge = (p: XZ, pad = 0) =>
   Math.abs(p.z - centreZ) < halfArch + pad && Math.abs(p.x - roadway) < 5.88 + pad
 // Anticipate the narrows before the camera arm can touch the portal.
@@ -97,12 +104,14 @@ const curbs = [-1, 1].map((s) => wall(-4.49, s * 1.89, 4.545, s * 1.89, 0.27))
 export function bridgeObstacles(p: Point, shapes: Capsule[]) {
   if (!nearBridge(p, 2)) return shapes
   const out = shapes.filter((c) => !legacyArch(c))
-  if (p.y >= bank - 0.24) {
+  if (!belowDeck(p)) {
     if (p.y < lip - 0.025) out.push(...curbs)
     return out
   }
   const top = Math.max(0, p.y + trunkHeight - springLine)
-  const clear = Math.sqrt(Math.max(0, archRadius ** 2 - top ** 2))
+  // At the deepest part of the trough the circular crown would
+  // allow the shoulders to press into the much steeper stone footing.
+  const clear = Math.min(1.64, Math.sqrt(Math.max(0, archRadius ** 2 - top ** 2)))
   for (const side of [-1, 1]) {
     const inner = clear * side,
       outer = 5.34 * side

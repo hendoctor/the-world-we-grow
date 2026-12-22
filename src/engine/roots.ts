@@ -1,10 +1,10 @@
-import { sizeAt } from '../game/body'
+import { runBlend, sizeAt } from '../game/body'
 import { bridgeObstacles } from '../game/bridge'
 import * as T from 'three'
 import type { Adventure } from '../game/adventure'
 import { cast, gap, type Capsule } from '../game/collision'
 import { clamp, distance, mix, random, smooth, wrap, TAU, type XZ } from '../game/math'
-import { bodies, logBody, radius, traits } from '../game/motion'
+import { bodies, logBody, radius } from '../game/motion'
 import { riverbed } from '../world/basin'
 import { houseBounds } from '../world/housePlan'
 import { Batch, at, radial, rgb, tint, v } from './geometry'
@@ -241,13 +241,13 @@ export class Roots {
     const pivot = Math.abs(wrap(a.yaw - this.yaw)) > 0.34
     if (!this.anchored || reset) this.yaw = a.yaw
     this.anchored = holding
-    const h = traits(a.growth),
-      scale = sizeAt(a.growth)
+    const scale = sizeAt(a.growth)
     const speed = Math.hypot(a.vx, a.vz),
-      run = clamp((speed - h.speed) / 2.3)
+      run = runBlend(a.growth, speed)
     // Predict a landing ahead by half the stance and the full transfer.
     // Two transfers per gait cycle keep a short woody leg within reach.
-    const swingTicks = Math.round(mix(6, pivot ? 3 : 4, run))
+    const transfer = clamp((speed - 3.15) / 3.7)
+    const swingTicks = Math.round(mix(6, pivot ? 3 : 4, transfer))
     const stride =
       holding || !a.grounded
         ? 0

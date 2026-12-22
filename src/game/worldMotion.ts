@@ -1,5 +1,6 @@
 import { brushAt } from '../world/understory'
 import type { Adventure } from './adventure'
+import { fastStride } from './body'
 import type { MotionSample } from './motionSample'
 
 /** Subscribe once for each Adventure (including Continue). This is a consumer
@@ -43,7 +44,7 @@ export function worldMotion(game: Adventure) {
       current,
       v,
       mass,
-      actor.sprinting,
+      fastStride(actor.growth, Math.sqrt(speed2), wet),
       wet,
       grounded,
       launch,

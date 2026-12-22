@@ -13,8 +13,12 @@ test('a dry start, sprint break and pivot respond within a short stride without 
     base = traits(a.growth).speed,
     north = { x: 0, z: -1 }
   tick(g, { move: north }, 4)
+  assert(-a.vz > 0.75 * base && -a.vz <= base)
+  tick(g, { move: north }, 4)
   assert(Math.abs(a.vz + base) < 0.001)
   tick(g, { move: north, sprint: true }, 3)
+  assert(-a.vz > base && -a.vz < base * sprintScale * 0.8)
+  tick(g, { move: north, sprint: true }, 13)
   assert(Math.abs(a.vz + base * sprintScale) < 0.001)
   const yaw = a.yaw
   tick(g, { move: { x: 1, z: 0 }, sprint: true })

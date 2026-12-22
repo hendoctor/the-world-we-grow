@@ -66,7 +66,7 @@ export function impactResponse(c: Contact, kg: number, yieldN: number, loose: bo
     kg > 0 &&
     incoming > (loose ? 0.45 : stone ? 1.7 : 0.74) &&
     peak > Math.max(0.67, limit) &&
-    (!stone || loose || incoming > 3.6 || c.motion !== 'walk') &&
+    (!stone || loose || c.motion !== 'walk') &&
     (!joint || (incoming > 2.4 && c.motion !== 'walk'))
   const impulse = scale(d, release ? Math.min(kg * 3.9, peak * (stone ? 0.57 : 0.79)) : 0)
   return { release, peak, impulse }
