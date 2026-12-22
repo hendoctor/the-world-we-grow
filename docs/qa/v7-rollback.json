@@ -1,0 +1,148 @@
+{
+  "candidateBuildSha256": "c632624bc181973864ed5abeaebab73f252edb5c630bc2aaded61f2fc4b9bd9c",
+  "actualV7Source": "7bf321eaac31743f87a4d5849c8ce2e1d112b649",
+  "actualV7BuildSha256": "421ba2fd93dc44d0ef4e25fe4b7eb0fce696d8f0946ed621bc405ed1ef4cf829",
+  "fixtures": "Synthetic Redwood checkpoint with genuinely cleared creek record and explicit synthetic held seed; no real user saves touched.",
+  "cases": [
+    {
+      "case": "candidate-v7-title-only-candidate",
+      "origin": "http://127.0.0.1:5213",
+      "method": "Fresh isolated browser context; byte-exact production distributions fulfilled at one localhost origin, no source transforms or real-profile saves.",
+      "before": {
+        "hero": "redwood",
+        "revision": 102,
+        "progress": {
+          "brace": true,
+          "peel": true,
+          "seed": "held",
+          "mask": 0,
+          "links": {
+            "paths": [
+              [],
+              [],
+              []
+            ],
+            "drawing": -1
+          }
+        }
+      },
+      "afterV7": {
+        "hero": "redwood",
+        "revision": 103
+      },
+      "after": {
+        "hero": "redwood",
+        "revision": 105,
+        "progress": {
+          "brace": true,
+          "peel": true,
+          "seed": "held",
+          "mask": 0,
+          "links": {
+            "paths": [
+              [],
+              [],
+              []
+            ],
+            "drawing": -1
+          }
+        }
+      },
+      "actualV7SaveWrites": [],
+      "servedEntryHashes": [
+        {
+          "mode": "candidate",
+          "sha256": "a458a561896bd9a42c758bc16df31e2e6f7f0d06326eca08cae6c0cb9f83ade4"
+        },
+        {
+          "mode": "v7",
+          "sha256": "1fa78dd18e969bccc24fa1e5f33ed5fcf4f377517adef22640319493c5d2340d"
+        },
+        {
+          "mode": "candidate",
+          "sha256": "a458a561896bd9a42c758bc16df31e2e6f7f0d06326eca08cae6c0cb9f83ade4"
+        }
+      ],
+      "creekAndSeedPreserved": true,
+      "heroPreserved": true,
+      "errors": []
+    },
+    {
+      "case": "candidate-v7-Continue-two-normal-autosaves-candidate",
+      "origin": "http://127.0.0.1:5213",
+      "method": "Fresh isolated browser context; byte-exact production distributions fulfilled at one localhost origin, no source transforms or real-profile saves.",
+      "before": {
+        "hero": "redwood",
+        "revision": 102,
+        "progress": {
+          "brace": true,
+          "peel": true,
+          "seed": "held",
+          "mask": 0,
+          "links": {
+            "paths": [
+              [],
+              [],
+              []
+            ],
+            "drawing": -1
+          }
+        }
+      },
+      "afterV7": {
+        "hero": null,
+        "revision": 105
+      },
+      "after": {
+        "hero": "cedar",
+        "revision": 109,
+        "progress": {
+          "brace": true,
+          "peel": true,
+          "seed": "held",
+          "mask": 0,
+          "links": {
+            "paths": [
+              [],
+              [],
+              []
+            ],
+            "drawing": -1
+          }
+        }
+      },
+      "actualV7SaveWrites": [
+        {
+          "key": "world-we-grow:rain-creek:cedar:creek-draft-2:a",
+          "at": 906.5,
+          "revision": 104,
+          "hasHero": false
+        },
+        {
+          "key": "world-we-grow:rain-creek:cedar:creek-draft-2:b",
+          "at": 4388.099999964237,
+          "revision": 105,
+          "hasHero": false
+        }
+      ],
+      "servedEntryHashes": [
+        {
+          "mode": "candidate",
+          "sha256": "a458a561896bd9a42c758bc16df31e2e6f7f0d06326eca08cae6c0cb9f83ade4"
+        },
+        {
+          "mode": "v7",
+          "sha256": "1fa78dd18e969bccc24fa1e5f33ed5fcf4f377517adef22640319493c5d2340d"
+        },
+        {
+          "mode": "candidate",
+          "sha256": "a458a561896bd9a42c758bc16df31e2e6f7f0d06326eca08cae6c0cb9f83ade4"
+        }
+      ],
+      "creekAndSeedPreserved": true,
+      "heroPreserved": false,
+      "errors": []
+    }
+  ],
+  "caveat": "An emergency rollback that only opens the v7 title preserves guardian identity. Continuing in v7 and allowing its old writer to replace both slots drops the hero field. Rolling forward defaults to Cedar while creek/held-seed progress survives. Reselect Redwood in current settings without resetting the walk."
+}
