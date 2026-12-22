@@ -12,6 +12,8 @@ import { LOG } from '../src/world/basin.ts'
 import { Saves } from '../src/game/storage.ts'
 import { direction, distance } from '../src/game/math.ts'
 import { Rig } from '../src/engine/camera.ts'
+import { rest } from '../src/game/contracts.ts'
+import { Gestures } from '../src/interface/gestures.ts'
 import { pickGrip } from '../src/interface/grip.ts'
 import { axisX, workingBank, binding } from '../src/world/bridge.ts'
 import { sites } from '../src/world/landmarks.ts'
@@ -307,4 +309,74 @@ test('the first windfall slides both ways, saves its track position and sweeps t
   assert(next.log.blocked)
   assert(next.log.offset < travel - 0.5)
   for (const game of [g, moved, next]) game.contacts.bodies.dispose()
+})
+
+test('a sideways flick throws only a caught light piece, once, at a capped speed', () => {
+  for (const id of [binding, shale])
+    for (const sign of [-1, 1]) {
+      const g = bank()
+      const d = g.contacts.bodies
+      const hold = screen(g, 390, 844).select(id)
+      drag(g, hold, 0, 0, 8, 7)
+      assert(g.branch.caught && !d.changed.has(id))
+      const p = d.point(plan.byId.get(id))
+      tick(g, { cancelReach: true, flick: 12 * sign })
+      const v = d.active.get(id).body.linvel()
+      const sideways = v.x * Math.cos(g.view.yaw) + v.z * Math.sin(g.view.yaw)
+      assert(sideways * sign > 4 && v.y > 0 && Math.hypot(v.x, v.y, v.z) < 7.4)
+      assert(!g.branch.direct && !g.branch.target)
+      tick(g, { cancelReach: true, flick: -sign }, 16)
+      assert((d.point(plan.byId.get(id)).x - p.x) * sign > 0.4)
+      assert.equal(g.cues.filter((c) => c.kind === 'toss').length, 1)
+      tick(g, {}, 530)
+      assert(d.changed.has(id) && !d.changed.has(timber))
+      assert(!g.story.peel && d.reach.passage === undefined)
+      const restored = reload(g)
+      assert.deepEqual(restored.snapshot().changes, g.snapshot().changes)
+      d.dispose()
+      restored.contacts.bodies.dispose()
+    }
+})
+
+test('a quiet drop, invalid flick, early release or heavy target never gets a launch impulse', () => {
+  for (const [id, force, ticks] of [
+    [binding, undefined, 15],
+    [shale, NaN, 15],
+    [binding, Infinity, 15],
+    [binding, 1, 1],
+    [timber, -1, 15],
+  ]) {
+    const g = bank()
+    const d = g.contacts.bodies
+    const hold = screen(g).select(id)
+    for (let n = 0; n < ticks; n++) tick(g, hold())
+    assert(g.branch.direct)
+    tick(g, { cancelReach: true, flick: force })
+    tick(g, {}, 48)
+    assert(!d.changed.has(id) && !d.active.has(id))
+    assert(!g.cues.some((c) => c.kind === 'toss') && !g.branch.target && !g.story.peel)
+    d.dispose()
+  }
+})
+
+test('one flick between frames waits for the moving fork to catch and leaves the view alone', () => {
+  const g = bank()
+  const { pixel, pick } = screen(g, 390, 844)
+  const [x, y] = pixel(g.contacts.bodies.point(plan.byId.get(binding)))
+  const input = new Gestures()
+  const view = { ...g.view }
+  input.down(8, x, y, 0, () => ({ drag: pick(x, y) }))
+  input.move(8, x - 66, y + 3, 67)
+  input.up(8, x - 97, y + 4, 81)
+  for (let i = 0; i < 26; i++) {
+    const out = rest()
+    input.sample(g, out, 103 + (i * 1000) / 60)
+    if (out.flick) assert(g.branch.caught && g.branch.target.id === binding)
+    tick(g, out)
+  }
+  assert(!input.active && !g.branch.busy)
+  assert(g.contacts.bodies.changed.has(binding))
+  assert.equal(g.cues.filter((c) => c.kind === 'toss').length, 1)
+  assert.deepEqual(g.view, view)
+  g.contacts.bodies.dispose()
 })

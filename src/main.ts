@@ -98,6 +98,7 @@ async function main() {
     view.photo.setControls(prefs.exposure, prefs.adaptation)
     reportDisplay()
     if (k === 'exposure' || k === 'adaptation' || k === 'display') dirty = true
+    input.gestureMode = prefs.touchMode && !prefs.classicButtons
     input.guide = prefs.guide
     input.speed = prefs.look / 100
     sound.setMusicEnabled(prefs.music)
@@ -113,7 +114,7 @@ async function main() {
     if ((k === 'volume' || k === 'music') && (screen === 'game' || screen === 'story' || (screen === 'title' && titleSoundUnlocked))) {
       void enableSound()
     }
-    if (k === 'touchMode') input.reset()
+    if (k === 'touchMode' || k === 'classicButtons') input.reset()
     if (k === 'steady' || k === 'touchMode') dirty = true
   }
   listen(prefs, apply)
@@ -355,7 +356,7 @@ async function main() {
     reset: () => begin(true),
   }
   for (let [id, fn] of Object.entries(acts))
-    el(id).addEventListener('click', () => {
+    input.bindAction(el(id), () => {
       if (!loaded) return
       fn()
       if (screen === 'game') canvas.focus({ preventScroll: true })
@@ -462,7 +463,16 @@ async function main() {
     if (screen === 'pause') reportDisplay()
     dirty = false
     if (screen === 'game') {
-      hud.update(g, time, prefs.guide, prefs.touchMode, prefs.captions, saves.failed, input.highlight(g))
+      hud.update(
+        g,
+        time,
+        prefs.guide,
+        prefs.touchMode,
+        prefs.captions,
+        saves.failed,
+        input.highlight(g),
+        input.gestureMode ? input.gestures : undefined,
+      )
       sound.update(g, view.light.rain.value, time, view.wildlife)
     }
     if (!loaded) {

@@ -11,6 +11,7 @@ import { sites } from '../world/landmarks'
 import { bridgeLog, workingBank } from '../world/bridge'
 import { liftLimit } from '../game/traversal'
 import { el } from './input'
+import type { Gestures } from './gestures'
 import { surfaceName, pullAdvice } from './footing'
 
 const show = (id: string, value: string) => {
@@ -27,6 +28,7 @@ const phrase = {
   splinter: 'Wood gives way with a crack.',
   clatter: 'Two stones knock together.',
   lift: 'Cedar takes the weight.',
+  toss: 'The branch whips through the air.',
   splash: 'Something slips into the creek.',
   tumble: 'Wood rolls to a stop.',
   'reach-out': 'Needles brush past.',
@@ -238,6 +240,7 @@ export class Hud {
     captions: boolean,
     unavailable: boolean,
     hover?: Target,
+    gestures?: Gestures,
   ) {
     this.now = t
     const a = game.actor,
@@ -272,7 +275,9 @@ export class Hud {
     show('goal', inlet ? 'Free the inlet' : goal ? goal.objective : 'The creek runs free')
     const help = inlet
       ? touch
-        ? 'Drag the alder’s end toward the bank. Lift your finger to let go.'
+        ? gestures
+          ? 'Drag the alder’s end toward the bank. For extra leverage, hold on bare soil to plant a cone.'
+          : 'Drag the alder’s end toward the bank. Lift your finger to let go.'
         : 'Drag the alder’s end toward the bank, or hold R and E. P plants a foothold.'
       : goal
         ? goal.hint
@@ -336,6 +341,8 @@ export class Hud {
     const request = contact ?? end ?? hint
     const point = direct?.point ?? request?.point
     sight.hidden = true
+    const climb = gestures && !contact && !direct && hint && !hint.h.mass ? hint.h.id : ''
+    if (sight.dataset.climb !== climb) sight.dataset.climb = climb
     if (point && !game.gesture && !near && (!guide || contact || direct || end) && !a.sprinting) {
       const q = new Vector3(point.x, point.y, point.z).project(this.viewport.camera)
       const owned = branch.direct && caught
@@ -373,12 +380,18 @@ export class Hud {
       const moved = game.contacts.bodies.changed.has(h.id)
       const label = surfaceName(h, moved)
       const verb = touch ? 'Branch' : 'E'
-      const brace = touch ? 'Hold roots' : 'Hold R'
-      const letGo = touch ? (branch.toggled ? 'Tap to release' : 'Lift finger to release') : 'Q to let go'
-      const lift = touch ? 'Jump to lift' : 'Space to lift'
+      const brace = gestures ? 'Hold still' : touch ? 'Hold roots' : 'Hold R'
+      const letGo = gestures
+        ? 'Swipe up to release'
+        : touch
+          ? branch.toggled
+            ? 'Tap to release'
+            : 'Lift finger to release'
+          : 'Q to let go'
+      const lift = gestures ? 'Double-tap to lift' : touch ? 'Jump to lift' : 'Space to lift'
       const hasLift = h.mass <= liftLimit(a)
       const climb = touch ? 'Stick up to climb' : 'W to climb'
-      const rim = touch ? 'Jump to pull up' : 'Space to pull up'
+      const rim = gestures ? 'Double-tap to pull up' : touch ? 'Jump to pull up' : 'Space to pull up'
       const pulling = a.grip > 0.74
       switch (state) {
         case 'climb':
@@ -399,7 +412,7 @@ export class Hud {
           tip = label + ' · Drawing closer'
           break
         case 'brace':
-          tip = 'Braced on ' + footing + ' · Release roots to climb'
+          tip = 'Braced on ' + footing + (gestures ? ' · Lift finger to climb' : ' · Release roots to climb')
           break
         case 'blocked':
           tip =
@@ -431,7 +444,8 @@ export class Hud {
           tip = label + ' · ' + (pulling ? 'Braced on ' + footing : brace + ' to pull')
           break
         case 'lift':
-          tip = 'Carrying · ' + (touch ? 'Jump to lower' : 'Space to lower')
+          tip =
+            'Carrying · ' + (gestures ? 'Double-tap to lower' : touch ? 'Jump to lower' : 'Space to lower')
           break
         case 'drag':
         case 'push':
@@ -441,7 +455,7 @@ export class Hud {
             (hasLift ? lift : pulling ? 'Braced on ' + footing : brace + ' for power')
           break
         default:
-          tip = label + ' · ' + verb + ' to let go'
+          tip = label + ' · ' + (gestures ? letGo : verb + ' to let go')
       }
       // A tap can leave the heavy log latched after it has moved. A second
       // hold suggestion would keep the branch attached and disable sprint.
@@ -452,7 +466,7 @@ export class Hud {
         // ordinary gesture. Explain resistance only when it persists.
         tip = ''
         if (state === 'stuck') {
-          if (!pulling) tip = 'Stand still to brace your roots'
+          if (!pulling) tip = gestures ? 'Hold still to brace your roots' : 'Stand still to brace your roots'
           else if (h.lodged && !moved)
             tip = pullAdvice(h, contact.u, footing, a.growth, game.creek.purchase(a))
           else tip = 'Try firmer ground for leverage'
@@ -466,7 +480,11 @@ export class Hud {
     else if (feedback === 'rolled-away') tip = 'The log rolled out of your grip'
     else if (feedback === 'far') tip = 'Out of reach · Move closer'
     else if (caught && branch.target?.bough)
-      tip = touch ? 'Bough caught · Tap branch to release' : 'Bough caught · E to release'
+      tip = gestures
+        ? 'Bough caught · Swipe up to release'
+        : touch
+          ? 'Bough caught · Tap branch to release'
+          : 'Bough caught · E to release'
     else if ((guide && approachingLog) || (caught && feedback === 'log')) {
       tip = game.log.blocked
         ? 'Step away from the broken end'
@@ -477,7 +495,9 @@ export class Hud {
               ? 'Hold roots and branch to pull'
               : 'Hold R and E to pull'
             : touch
-              ? 'Drag the log along the trail bank or jump'
+              ? gestures
+                ? 'Drag the log aside or double-tap to jump'
+                : 'Drag the log along the trail bank or jump'
               : 'Drag the log aside · Space to jump · R + E to pull'
     } else if (
       game.done &&
@@ -489,7 +509,11 @@ export class Hud {
     ) {
       tip = 'Seed planted · Wander as long as you like'
     } else if (game.links.drawing !== -1)
-      tip = touch ? 'Walk to the tree · Tap to join roots' : 'Walk to the tree · R to join roots'
+      tip = gestures
+        ? 'Walk to the tree · Hold to join roots'
+        : touch
+          ? 'Walk to the tree · Tap to join roots'
+          : 'Walk to the tree · R to join roots'
     else if (a.grip > 0.8 && !game.gesture && !game.windfall)
       tip = game.creek.purchase(a) > 0.4 ? 'Roots joined · ' + footing : 'Roots braced · ' + footing
     else if (!game.gesture && feedback === 'open' && (branch.age >= 16 || !branch.busy))
@@ -512,7 +536,13 @@ export class Hud {
       (!this.firstTrip || current > 12 || a.grip > 0.5) &&
       (a.grip > 0.5 || game.view.first)
     ) {
-      const action = hint.h.mass ? 'Drag to move' : touch ? 'Branch to climb' : 'E to climb'
+      const action = hint.h.mass
+        ? 'Drag to move'
+        : gestures
+          ? 'Tap the mark to climb'
+          : touch
+            ? 'Branch to climb'
+            : 'E to climb'
       tip = surfaceName(hint.h, bodies.changed.has(hint.h.id)) + ' · ' + action
     }
     if (game.creek.note && (!contact || game.creek.note.kind === 'free') && !game.gesture && !s.peel) {
@@ -527,6 +557,16 @@ export class Hud {
               : kind === 'free'
                 ? 'Release the branch first'
                 : 'Stand still on the bank'
+    }
+    if (gestures && !game.gesture && !near) {
+      if (gestures.bracing && a.grounded && !game.creek.note && state !== 'stuck') {
+        tip = a.grip > 0.8 ? 'Roots braced · ' + footing : 'Bracing…'
+      } else if (gestures.latched && branch.direct && caught && !tip && (guide || branch.age < 220)) {
+        const light = contact && contact.h.mass <= liftLimit(a)
+        tip = light ? 'Flick sideways to throw · Swipe up to release' : 'Hold to brace · Swipe up to release'
+      } else if (!tip && !branch.busy && !guide && this.firstTrip && current < 5 && !a.sprinting) {
+        tip = 'Tap to grab · Double-tap to jump'
+      }
     }
     if (tip) show('tipline', tip)
     el('tipline').hidden = !tip || !!near
@@ -550,6 +590,6 @@ export class Hud {
     el('pace').hidden = touch || !(a.sprinting || ready) || !el('stats').hidden
     show('pace-label', a.sprinting ? 'Sprinting' : 'Sprint ready')
     this.marker(game, goal, guide)
-    this.fork(game, focus)
+    this.fork(game, gestures && !focus?.bough ? undefined : focus)
   }
 }

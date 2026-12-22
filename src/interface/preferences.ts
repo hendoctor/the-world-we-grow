@@ -19,6 +19,7 @@ export interface Preferences {
   large: boolean
   guide: boolean
   touchMode: boolean
+  classicButtons: boolean
   metrics: boolean
 }
 const checks = [
@@ -30,6 +31,7 @@ const checks = [
   'large',
   'guide',
   'touchMode',
+  'classicButtons',
   'metrics',
   'adaptation',
 ] as const
@@ -51,6 +53,7 @@ export function settings() {
     guide: false,
     captions: false,
     touchMode: matchMedia('(pointer: coarse)').matches,
+    classicButtons: false,
     large: false,
     metrics: false,
   }
@@ -81,7 +84,10 @@ export function sync(p: Preferences) {
   el('stops').textContent = stops
   document.body.classList.toggle('large', p.large)
   document.body.classList.toggle('mobile', p.touchMode)
+  document.body.classList.toggle('gestures', p.touchMode && !p.classicButtons)
   el('touch').hidden = !p.touchMode
+  el('thumb').hidden = !p.classicButtons
+  el('classic-option').hidden = !p.touchMode
   el('haptic-option').hidden = !p.touchMode || typeof navigator.vibrate !== 'function'
   el('stats').hidden = !p.metrics
   for (let id of ['title-sound', 'audio']) {

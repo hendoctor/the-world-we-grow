@@ -24,6 +24,10 @@ export interface Intent {
   /** Pressing a projected fork supplies its id. Simulation rechecks the target. */
   hook?: number
   grip?: Grip
+  /** Signed fraction of the available throw speed, consumed on release. */
+  flick?: number
+  /** Continuous touch hold. Do not extend it with a keyboard tap pulse. */
+  touchBrace?: boolean
   /** Live horizontal camera half-angle in first person. Never saved. */
   aimWidth?: number
   cancelReach?: boolean

@@ -675,6 +675,25 @@ export class Dynamics {
     live.age = live.quiet = 0
     return true
   }
+  /** Begin a short ballistic arc in the same collision island as a drag.
+   * Aim for a capped speed instead of stacking force on existing motion. */
+  toss(a: Actor, h: Hold, side: XZ, amount: number) {
+    if (!this.available) return false
+    this.prepare(a)
+    const body = this.wake(h)
+    if (!body) return false
+    const live = this.active.get(h.id)!
+    live.placed = false
+    live.age = live.quiet = 0
+    body.setAngularDamping(1.45)
+    body.setLinearDamping(0.57)
+    const power = Math.min(1, Math.abs(amount))
+    const speed = (3 + 3.4 * power) * Math.sign(amount)
+    const target = { x: side.x * speed, y: 1.8 + 1.35 * power, z: side.z * speed }
+    const change = delta(target, body.linvel())
+    body.applyImpulse(norm(change, body.mass() * Math.min(1, 7.3 / Math.max(length(change), 0.01))), true)
+    return true
+  }
   /** Passive contact uses the same release, links and journal as a branch.
    * The player collider handles contact after the first impulse. */
   touch(a: Actor, h: Hold, c: Contact) {

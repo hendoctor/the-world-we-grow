@@ -231,7 +231,11 @@ export class Soundscape {
     const t = this.context.currentTime
     const r = this.rand(),
       pan = r - 0.5
-    if (
+    if (kind === 'toss') {
+      this.hiss(1530, 0.1, 0.058, pan)
+      this.hiss(610, 0.15, 0.049, -pan, 0.036)
+      this.tone(204, 92, 0.1, 0.022, -pan)
+    } else if (
       kind === 'clatter' ||
       kind === 'grind' ||
       kind === 'stone-grip' ||
