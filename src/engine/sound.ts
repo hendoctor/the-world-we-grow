@@ -1,11 +1,16 @@
 import { createCreekAudio } from './creek-audio.mjs'
 import { distance, clamp, random } from '../game/math'
-import type { Adventure, Cue } from '../game/adventure'
-import { flowing } from '../game/chapter'
+import type { Adventure, Cue, Feedback } from '../game/adventure'
+import { flowing, phase } from '../game/chapter'
 import { middle, bankDistance } from '../world/basin'
 import { sites } from '../world/landmarks'
 import type { Resident, Wildlife } from '../wildlife/ecology'
 import { foley } from '../wildlife/foley'
+import { location } from '../game/route'
+import { Music } from './music'
+import { musicCues } from './musicRelease'
+import { MusicDirector } from './musicDirector'
+import { AcousticFeedback, FeedbackGate } from './progressFeedback'
 
 export class Soundscape {
   private context?: AudioContext
@@ -22,6 +27,70 @@ export class Soundscape {
   private lastFoley = -1
   private heard = new WeakMap<Resident, number>()
   private playing = false
+  private score?: Music
+  private musicEnabled = true
+  private musicLevel = 1
+  private scene: 'title' | 'story' | 'game' = 'title'
+  private director = new MusicDirector()
+  private feedback = new FeedbackGate()
+  private accents?: AcousticFeedback
+  private game?: Adventure
+  private scoreState = ''
+  private effects = new Set<AudioScheduledSourceNode>()
+  private suspendTimer?: ReturnType<typeof setTimeout>
+  private flowEmphasisUntil = 0
+  private waterPan = 0
+  private introDrip = false
+  get engaged() { return !!this.context }
+  get musicAvailable() { return musicCues.length > 0 }
+  attachGame(game: Adventure) {
+    if (game === this.game) return
+    this.game = game
+    this.director.reset(); this.scoreState = ''
+    this.feedback.reset(game.story, game.mask)
+  }
+  setMusicEnabled(value: boolean) {
+    if (this.musicEnabled === value) return
+    this.musicEnabled = value; this.score?.setEnabled(value)
+  }
+  musicVolume(value: number) { this.musicLevel = clamp(value); this.score?.volume(this.musicLevel) }
+  setScene(value: 'title' | 'story' | 'game') {
+    if (value === this.scene) return
+    this.scene = value
+    this.sound?.setVolume(value === 'story' ? 0 : 1)
+    this.score?.setGameplay(value === 'game')
+    if (value === 'story') { this.introDrip = true; this.score?.quiet(); return }
+    this.selectScore()
+    if (this.active && this.musicEnabled) void this.score?.play()
+  }
+  private selectScore() {
+    if (!this.score || this.scene === 'story') return
+    const game = this.game
+    const state = this.scene === 'title' ? 'menu' : game ? this.director.update({ phase: phase(game.story), location: location(game.actor),
+      obstacle: game.branch.caught || game.traverse.hanging || (game.windfall && game.actor.grip > .5),
+      waterCleared: flowing(game.story), seedProgress: game.story.seed === 'planted' ? 2 : game.story.seed === 'held' ? 1 : 0,
+      discoveryBits: game.mask }, this.context?.currentTime ?? 0) : 'exploration'
+    if (state !== this.scoreState) {
+      this.scoreState = state
+      const cue = musicCues.find(c => c.context === state)
+      if (cue) void this.score.request(cue.id)
+    }
+  }
+  duckMusicForVoice(seconds: number) { this.score?.duck(seconds) }
+  intro(seconds: number) { if (this.scene === 'story') this.sound?.setVolume(seconds < 3 ? 0 : .45) }
+  progress(game: Adventure, events: readonly Feedback[]) {
+    this.attachGame(game)
+    const accent = this.feedback.collect(game.story, game.mask, events)
+    if (!accent || !this.active || !this.context) return
+    this.accents?.milestone(accent === 'water', this.waterPan)
+    this.score?.duck(accent === 'water' ? 2.2 : 1.5)
+    if (accent === 'water') this.flowEmphasisUntil = this.context.currentTime + 1.5
+  }
+  private track<T extends AudioScheduledSourceNode>(source: T): T {
+    this.effects.add(source)
+    source.onended = () => { this.effects.delete(source) }
+    return source
+  }
   get active() {
     return this.context?.state === 'running' && this.playing
   }
@@ -34,11 +103,21 @@ export class Soundscape {
     compressor.ratio.value = 4
     output.connect(compressor).connect(ctx.destination)
     this.sound = createCreekAudio({ context: ctx, destination: output })
+    this.accents = new AcousticFeedback(ctx, output)
+    if (musicCues.length) {
+      const lowMemory = matchMedia('(pointer: coarse), (max-width: 600px)').matches
+      this.score = new Music(ctx, output, musicCues, lowMemory)
+      this.score.setEnabled(this.musicEnabled)
+      this.score.volume(this.musicLevel)
+      this.score.setGameplay(this.scene === 'game')
+      this.selectScore()
+    }
     const noise = (this.scratch = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate))
     const a = noise.getChannelData(0)
     for (let i = 0; i < a.length; i++) a[i] = 2 * this.rand() - 1
   }
   async play(level = this.level) {
+    clearTimeout(this.suspendTimer)
     this.level = level
     if (!level) {
       this.pause()
@@ -47,7 +126,14 @@ export class Soundscape {
     if (!this.context) this.build()
     this.playing = true
     this.volume(level)
+    this.sound!.setVolume(this.scene === 'story' ? 0 : 1)
     await this.sound!.start()
+    if (this.playing && this.scene === 'story' && this.introDrip) {
+      this.introDrip = false
+      this.tone(920, 470, .12, .038, -.08)
+      this.hiss(1800, .052, .018, -.08, .015)
+    }
+    if (this.playing && this.musicEnabled && this.scene !== 'story') void this.score?.play()
   }
   volume(v: number) {
     this.level = clamp(v)
@@ -58,10 +144,20 @@ export class Soundscape {
     this.playing = false
     this.volume(this.level)
     this.sound?.stop()
+    this.score?.pause()
+    this.accents?.stop()
+    for (const source of this.effects) { try { source.stop() } catch {} }
+    this.effects.clear()
+    clearTimeout(this.suspendTimer)
+    this.suspendTimer = setTimeout(() => {
+      if (!this.playing && this.context?.state === 'running') void this.context.suspend().catch(() => {})
+    }, 140)
   }
   update(game: Adventure, rain: number, t: number, wildlife: Wildlife) {
     if (!this.active || !this.sound || t - this.time < 0.083) return
     this.time = t
+    this.attachGame(game)
+    this.selectScore()
     const a = game.actor
     for (const row of wildlife.residents) {
       const { animal, lastTouch } = row
@@ -117,9 +213,12 @@ export class Soundscape {
       this.hiss(5230 - 540 * strength, 0.093, 0.027 * amount, side, 0.056)
     }
     const gain = (!game.water ? 0 : rush) / (1 + creek * 0.28)
-    this.sound.setFlow(Math.round(gain * 100) / 100)
-    this.sound.setPan(clamp(Math.cos(game.view.yaw) * dx * 0.39, -1, 1))
+    const swell = this.context ? Math.max(0, (this.flowEmphasisUntil - this.context.currentTime) / 1.5) : 0
+    this.sound.setFlow(Math.round(Math.min(1, gain * (1 + .15 * swell)) * 100) / 100)
+    this.waterPan = clamp(Math.cos(game.view.yaw) * dx * 0.39, -1, 1)
+    this.sound.setPan(this.waterPan)
     this.sound.setShelter(clamp(1 - rain, 0.0, 0.84))
+    this.score?.environment(gain, clamp(1 - rain, 0, .84))
     if ((reach?.field.flux ?? (open ? 1 : 0)) < 0.45 && distance(a, sites.peel) < 22 && this.nextKnock < t) {
       const amount = 0.13 / (1 + 0.3 * distance(a, sites.peel))
       this.tone(380, 209, 0.1, amount, Math.sign(dx) * 0.53)
@@ -127,7 +226,7 @@ export class Soundscape {
       this.nextKnock = t + 2.6 + 1.9 * this.rand()
     }
   }
-  cue(kind: Cue, wet: boolean) {
+  cue(kind: Cue, wet: boolean, at = -1) {
     if (!this.active || !this.context) return
     const t = this.context.currentTime
     const r = this.rand(),
@@ -189,9 +288,7 @@ export class Soundscape {
       this.hiss(1650, 0.148, 0.039, 0.33)
       this.hiss(2540, 0.116, 0.021, 0.12, 0.046)
     } else if (kind === 'catch') {
-      this.tone(224 + r * 37, 135, 0.087, 0.045, 0.14)
-      this.hiss(747, 0.108, 0.074, 0.12)
-      this.hiss(350, 0.21, 0.049, -0.04, 0.078)
+      if (this.feedback.grab(at)) this.accents?.grab(pan)
     } else if (kind === 'miss') {
       this.hiss(1120, 0.113, 0.025, 0.2)
     } else if (kind === 'tug' || kind === 'rolled') {
@@ -199,9 +296,10 @@ export class Soundscape {
       this.hiss(317, 0.27, 0.068, pan)
       this.hiss(1620, 0.16, 0.023, pan, 0.037)
     } else if (kind === 'peel' || kind === 'sow' || kind === 'take') {
-      for (let i = 0; i < 3; i++) this.hiss(1340 + i * 1200, 0.27, 0.046 - i * 0.009, pan, 0.11 * i)
+      // Confirmed completion accents are emitted once by progress().
     } else if (kind === 'flow' || kind.startsWith('rill') || kind === 'bloom' || kind === 'start') {
-      const count = kind === 'flow' ? 16 : kind === 'start' ? 2 : 6
+      if (kind === 'flow' || kind === 'bloom') return
+      const count = kind === 'start' ? 2 : 6
       for (let i = 0; i < count; i++) {
         const n = 470 + 1300 * this.rand()
         this.tone(n, n * 1.42, 0.032 + this.rand() * 0.071, 0.028, (i / count - 0.5) * 1.6, i * 0.063)
@@ -225,7 +323,7 @@ export class Soundscape {
   }
   private hiss(freq: number, duration: number, gain: number, pan: number, delay = 0) {
     const { ctx, g, t } = this.envelope(pan, duration, gain, delay)
-    const src = ctx.createBufferSource(),
+    const src = this.track(ctx.createBufferSource()),
       f = ctx.createBiquadFilter()
     f.type = 'bandpass'
     f.frequency.value = freq
@@ -236,7 +334,7 @@ export class Soundscape {
   }
   private tone(hz: number, to: number, duration: number, gain: number, pan: number, delay = 0) {
     const { ctx, g, t } = this.envelope(pan, duration, gain, delay)
-    const o = ctx.createOscillator()
+    const o = this.track(ctx.createOscillator())
     o.type = 'sine'
     o.frequency.setValueAtTime(hz, t)
     o.frequency.exponentialRampToValueAtTime(to, t + duration)

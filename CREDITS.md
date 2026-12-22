@@ -2,9 +2,11 @@
 
 ## The game
 
-The World We Grow uses original procedural characters, animal models, terrain, structures, gameplay and interface artwork. The creek, wind, footsteps and wildlife sounds are synthesized in the browser using Web Audio. The game includes no recorded music or third-party character models.
+The World We Grow uses original procedural characters, animal models, terrain, structures, gameplay and interface artwork. The creek, wind, footsteps and wildlife sounds are synthesized in the browser using Web Audio. The original forest soundtrack was composed and rendered locally with procedural acoustic-style instruments; these are synthesized emulations, not live performances. The game includes no third-party music recordings or character models.
 
 The respective owners retain rights in the original game, code and artwork. Publication of this source does not grant a general open-source license. GitHub’s terms and the individual third-party licenses below continue to apply.
+
+The silent menu landscape film is an original capture of the public v7 initial world. Soundtrack and capture provenance, exact asset hashes and usage details are in [Old Culvert provenance](public/old-culvert/provenance.txt), [the media manifest](public/old-culvert/manifest.json) and [the staged integration handoff](docs/old-culvert-audio.md). No external reference footage or audio is included.
 
 ## RootedAI
 

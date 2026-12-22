@@ -63,9 +63,38 @@ body {
   pointer-events: none;
 }
 #identity {
+  position: relative;
+  z-index: 2;
   display: grid;
   text-align: center;
   justify-items: center;
+}
+#menu-still,
+#menu-still img,
+#menu-film {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+#menu-still,
+#menu-film { z-index: -2; }
+#opening { isolation: isolate; }
+#opening::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background: linear-gradient(90deg, #031611a8, #05191430 38%, transparent 66%);
+}
+#menu-film { opacity: 0; transition: opacity .65s; }
+#menu-film.playing { opacity: 1; }
+.scene-control { font-size: .72rem; padding: .55rem .65rem; background: #102a23b8; border: 1px solid #ffffff40; border-radius: 1.2rem; }
+@media (max-aspect-ratio: 4/5) {
+  #opening::before { background: linear-gradient(#081e1aa3, transparent 45%, #0a201980); }
 }
 h1 {
   font-family: var(--serif);

@@ -55,6 +55,11 @@
       <canvas id="scene" tabindex="0" aria-label="Cedar’s creek valley" aria-describedby="key-help"></canvas>
       <div id="frame"></div>
       <section id="opening" aria-label="Title">
+        <picture id="menu-still" aria-hidden="true">
+          <source media="(max-aspect-ratio: 4/5)" srcset="/old-culvert/poster-mobile.jpg" />
+          <img src="/old-culvert/poster.jpg" alt="" decoding="async" fetchpriority="low" />
+        </picture>
+        <video id="menu-film" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
         <div id="identity">
           <img src="/sprig.svg" alt="" width="54" height="54" />
           <h1>The World<br />We Grow</h1>
@@ -64,7 +69,8 @@
           </div>
         </div>
         <div class="edge" id="title-settings">
-          <button id="title-sound" class="disc" aria-label="Mute sound">
+          <button id="menu-motion" class="scene-control" type="button" aria-pressed="false">Pause background</button>
+          <button id="title-sound" class="disc" aria-label="Start title sound">
             <svg><use href="#sound" /></svg>
           </button>
           <button
@@ -244,8 +250,11 @@
             </div>
             <div id="settings" hidden>
               <label
-                >Nature sounds <input type="range" id="volume" min="0" max="100" step="5" value="70"
+                >Sound level <input type="range" id="volume" min="0" max="100" step="5" value="70"
               /></label>
+              <label id="music-option">Music <input id="music" type="checkbox" checked /></label>
+              <label>Music level <input id="musicVolume" type="range" min="0" max="100" value="100" /></label>
+              <label>Moving title background <input id="menuMotion" type="checkbox" checked /></label>
               <label
                 >Look sensitivity <input type="range" id="look" min="30" max="180" value="100" step="5"
               /></label>

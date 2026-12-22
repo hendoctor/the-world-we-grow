@@ -5,6 +5,9 @@ import type { Tier } from '../engine/lighting'
 
 export interface Preferences {
   volume: number
+  music: boolean
+  musicVolume: number
+  menuMotion: boolean
   look: number
   quality: 'auto' | Tier
   steady: boolean
@@ -19,6 +22,8 @@ export interface Preferences {
   metrics: boolean
 }
 const checks = [
+  'music',
+  'menuMotion',
   'steady',
   'haptics',
   'captions',
@@ -33,6 +38,9 @@ const previousKey = 'world-we-grow:local:preferences:1'
 export function settings() {
   const prefs: Preferences = {
     volume: 70,
+    music: true,
+    musicVolume: 100,
+    menuMotion: true,
     look: 100,
     quality: 'auto',
     display: 'auto',
@@ -53,13 +61,17 @@ export function settings() {
     if (obj.display === 'sdr') prefs.display = 'sdr'
     if (Number.isFinite(obj.exposure)) prefs.exposure = clamp(obj.exposure, -1.5, 1.5)
     if (Number.isFinite(obj.volume)) prefs.volume = clamp(obj.volume, 0, 100)
+    if (Number.isFinite(obj.musicVolume)) prefs.musicVolume = clamp(obj.musicVolume, 0, 100)
     if (Number.isFinite(obj.look)) prefs.look = clamp(obj.look, 30, 180)
   } catch {}
   return prefs
 }
 export function sync(p: Preferences) {
   for (let field of checks) el<HTMLInputElement>(field).checked = p[field]
+  el('menu-motion').textContent = p.menuMotion && !p.steady ? 'Pause background' : 'Background paused'
+  el('menu-motion').setAttribute('aria-pressed', String(!p.menuMotion || p.steady))
   el<HTMLInputElement>('volume').value = String(p.volume)
+  el<HTMLInputElement>('musicVolume').value = String(p.musicVolume)
   el<HTMLInputElement>('look').value = String(p.look)
   el<HTMLSelectElement>('quality').value = p.quality
   el<HTMLSelectElement>('display').value = p.display
@@ -100,7 +112,7 @@ export function listen(p: Preferences, change: (k: keyof Preferences) => void) {
     p.display = display.value === 'sdr' ? 'sdr' : 'auto'
     change('display')
   }
-  for (let field of ['volume', 'look', 'exposure'] as const) {
+  for (let field of ['volume', 'musicVolume', 'look', 'exposure'] as const) {
     const slider = el<HTMLInputElement>(field)
     slider.oninput = () => {
       p[field] = slider.valueAsNumber
