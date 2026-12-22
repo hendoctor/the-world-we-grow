@@ -103,6 +103,7 @@ export class Figure {
     g?: Adventure,
     ground?: (x: number, z: number) => number,
     chosen = true,
+    greeting = 0,
   ) {
     const a = g?.actor,
       red = this.red,
@@ -204,13 +205,14 @@ export class Figure {
       v(x, y, z).applyQuaternion(chest).add(this.chest.position)
     const neck = base(0, b.eyes - b.hip - 0.197, 0)
     const serene = still ? 0 : Math.cos(t * 1.27) * free * (1 - travel)
+    const hello = a || still ? 0 : clamp(greeting)
     const rest = !a && !red ? -0.122 : 0
     const nod =
       (0.06 * breath + 0.044 * travel * Math.cos(ang * 2 - 0.88)) * exert + fold * (red ? -0.76 : -0.83)
     this.head.rotation.set(
-      forward * 0.51 + nod + crouch + (a ? 0 : 0.037),
+      forward * 0.51 + nod + crouch + (a ? 0 : 0.037) - hello * (red ? 0.21 : 0.074),
       0.109 * serene - 0.36 * chestTwist + (a ? 0 : yaw * 0.68),
-      rest + 0.042 * serene - 0.03 * Math.sin(ang) * travel,
+      rest + 0.042 * serene - 0.03 * Math.sin(ang) * travel + hello * (red ? 0.025 : 0.126),
       'YXZ',
     )
     this.head.position.copy(neck).add(v(0, 0.197, -0.012).applyQuaternion(this.head.quaternion))
@@ -315,6 +317,19 @@ export class Figure {
         palmRot = quat(-0.04, sign * 0.931, 0.034 * sign)
         wrist.x += sign * 0.047
         curl = 1.21
+      }
+      if (hello && sign === 1) {
+        if (red) {
+          // The knuckles rest over the heartwood as Redwood nods.
+          wrist.lerp(at(shoulder, -0.29, -0.12, -0.374), hello)
+          palmRot.slerp(quat(0.16, 0.84, -1.12), hello)
+          pole.lerp(v(0.75, -0.61, 0.028), hello)
+          curl = mix(curl, 0.74, hello)
+        } else {
+          wrist.y += 0.122 * hello
+          wrist.z -= 0.129 * hello
+          palmRot.multiply(quat(0, 0, hello * 0.275 * Math.sin(t * 15)))
+        }
       }
       if (flying) {
         const jump = red

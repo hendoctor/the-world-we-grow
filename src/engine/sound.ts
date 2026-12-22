@@ -40,7 +40,34 @@ export class Soundscape {
     const a = noise.getChannelData(0)
     for (let i = 0; i < a.length; i++) a[i] = 2 * this.rand() - 1
   }
+  private selection = 0
+  private previewAt = -1
+  /** A single hollow wood tap from a deliberate choice. Leave the creek
+   * stopped, and do not dispatch a gameplay cue or an objective sound. */
+  async greeting(id: Note['hero'], volume: number) {
+    if (!volume || this.playing) return
+    const selection = ++this.selection
+    try {
+      if (!this.context) this.build()
+      const ctx = this.context!
+      if (ctx.state !== 'running') await ctx.resume()
+      if (selection !== this.selection || this.playing || ctx.currentTime - this.previewAt < 0.15) return
+      this.previewAt = ctx.currentTime
+      const gain = this.output!.gain
+      gain.cancelScheduledValues(ctx.currentTime)
+      gain.setTargetAtTime(clamp(volume) * 0.82, ctx.currentTime, 0.012)
+      const f = id === 'cedar' ? 612 : 407
+      const pan = id === 'cedar' ? -0.21 : 0.21
+      this.tone(f * 1.045, f, 0.22, 0.105, pan, 0.018)
+      this.tone(f * 0.505, f * 0.49, 0.16, 0.088, pan, 0.012)
+      this.tone(f * 2.65, f * 2.46, 0.082, 0.028, pan, 0.01)
+      this.hiss(1600, 0.085, 0.018, pan, 0.008)
+    } catch {
+      /* Silent selection is always available. */
+    }
+  }
   async play(level = this.level) {
+    this.selection++
     this.level = level
     if (!level) {
       this.pause()
@@ -57,6 +84,7 @@ export class Soundscape {
       this.output.gain.setTargetAtTime(this.playing ? this.level : 0, this.context.currentTime, 0.044)
   }
   pause() {
+    this.selection++
     this.playing = false
     this.volume(this.level)
     this.sound?.stop()

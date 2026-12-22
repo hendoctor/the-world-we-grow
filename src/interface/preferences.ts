@@ -72,7 +72,7 @@ export function sync(p: Preferences) {
   el('touch').hidden = !p.touchMode
   el('haptic-option').hidden = !p.touchMode || typeof navigator.vibrate !== 'function'
   el('stats').hidden = !p.metrics
-  for (let id of ['title-sound', 'audio']) {
+  for (let id of ['title-sound', 'guardian-audio', 'audio']) {
     el(id)
       .querySelector('use')!
       .setAttribute('href', p.volume ? '#sound' : '#mute')

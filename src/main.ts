@@ -60,11 +60,27 @@ async function main() {
     () => Math.atan(1 / view.camera.projectionMatrix.elements[0]),
     (x, y, touch) => pickGrip(g, view.camera, canvas.getBoundingClientRect(), x, y, touch),
   )
-  const characters = new Characters((id) => {
-    g.actor.id = id
-    if (loaded) characters.label(!!resume)
+  // Browsing a guardian never mutates the current Adventure or its save.
+  const characters = new Characters((id) => void sound.greeting(id, prefs.volume * 0.01))
+  const replaceWalk = el<HTMLDialogElement>('confirm')
+  const switchHero = el<HTMLSelectElement>('character')
+  let fromPicker: 'title' | 'pause' = 'title'
+  const systemMotion = matchMedia('(prefers-reduced-motion: reduce)')
+  switchHero.onchange = () => {
+    if (screen !== 'pause' || before !== 'game' || !g.actor.grounded || g.gesture) return
+    g.actor.id = switchHero.value === 'redwood' ? 'redwood' : 'cedar'
+    write()
     dirty = true
-  })
+  }
+  function labelEntrance() {
+    const entry = el('begin')
+    entry.textContent = resume ? 'Continue' : 'New walk'
+    entry.setAttribute(
+      'aria-label',
+      resume ? 'Continue as ' + names[resume.hero === 'redwood' ? 'redwood' : 'cedar'] : 'New walk',
+    )
+    el('new-walk').hidden = !resume
+  }
   website.addEventListener('close', () => {
     // Time spent reading the website is not a slow frame or game time.
     stamp = performance.now()
@@ -125,15 +141,19 @@ async function main() {
     prefs.volume = prefs.volume ? 0 : previousVolume
     apply('volume')
     if (screen === 'story') void enableSound()
+    if (screen === 'guardian' && !prefs.volume) sound.pause()
   }
   function set(next: Screens) {
     input.reset()
     screen = next
+    canvas.inert = screen !== 'game' && screen !== 'story'
+    el('story').classList.toggle('arriving', next === 'story' && !prefs.steady && !systemMotion.matches)
     // Pause, restart and practice visits can be separated by minutes.
     // Never count menu time as one slow game frame or show the old position.
     metricAt = frameCount = 0
     for (let [id, name] of [
       ['opening', 'title'],
+      ['guardians', 'guardian'],
       ['story', 'story'],
       ['hud', 'game'],
       ['rest', 'pause'],
@@ -155,7 +175,7 @@ async function main() {
     write()
   }
   function write() {
-    if (!g.story.started || contextLost) return
+    if (!g.story.started || contextLost || screen === 'guardian') return
     const state = g.snapshot()
     state.wildlife = view.wildlife.memory()
     lastSave = time
@@ -163,28 +183,65 @@ async function main() {
     if (!saves.write(state)) return
     resume = state
   }
-  function begin(fresh = false, bypass = false) {
-    if (!loaded) return
+  function chooseGuardian() {
+    if (screen !== 'title' && screen !== 'pause') return
+    fromPicker = screen
+    set('guardian')
+    characters.show(fromPicker === 'pause' ? g.actor.id : resume?.hero === 'redwood' ? 'redwood' : 'cedar')
+  }
+  function backFromPicker() {
+    if (screen !== 'guardian') return
+    if (replaceWalk.open) replaceWalk.close()
+    characters.close()
+    sound.pause()
+    set(fromPicker)
+    el(fromPicker === 'pause' ? 'restart' : resume ? 'new-walk' : 'begin').focus({ preventScroll: true })
+  }
+  replaceWalk.addEventListener('cancel', (e) => {
+    e.preventDefault()
+    replaceWalk.close()
+    el('guardian-begin').focus()
+  })
+  function startWalk() {
+    if (screen !== 'guardian') return
+    if (replaceWalk.open) replaceWalk.close()
+    const hero = characters.hero
+    characters.close()
     void enableSound()
-    characters.enter()
-    if (resume && !fresh) {
-      g = new Adventure(view.basin, resume, characters.hero)
-      view.setGame(g)
-      view.wildlife.remember(resume.wildlife)
-      set('game')
-      hud.begin(time, false)
-    } else {
-      if (fresh) {
-        g = new Adventure(view.basin, undefined, characters.hero)
-        view.setGame(g)
-        lastSave = -1
-        lastRevision = -1
-      }
-      opening = time
-      el('narration').textContent = storyLine(0)
-      set('story')
-      if (bypass) skip()
+    g = new Adventure(view.basin, undefined, hero)
+    view.setGame(g)
+    lastSave = lastRevision = -1
+    opening = time
+    el('narration').textContent = storyLine(0)
+    set('story')
+    stamp = performance.now()
+    remainder = 0
+    updateCameraLabel()
+  }
+  function confirmWalk() {
+    if (screen !== 'guardian' || replaceWalk.open) return
+    if (!resume && !g.story.started) {
+      startWalk()
+      return
     }
+    el('replace-title').textContent = 'Begin as ' + names[characters.hero] + '?'
+    el('replace-help').textContent = 'Starting at Rain Meadow will replace your current walk on this browser.'
+    el('reset').textContent = 'Start again'
+    replaceWalk.showModal()
+    el('keep').focus()
+  }
+  function enter() {
+    if (!loaded || screen !== 'title') return
+    if (!resume) {
+      chooseGuardian()
+      return
+    }
+    void enableSound()
+    g = new Adventure(view.basin, resume)
+    view.setGame(g)
+    view.wildlife.remember(resume.wildlife)
+    set('game')
+    hud.begin(time, false)
     stamp = performance.now()
     remainder = 0
     updateCameraLabel()
@@ -215,12 +272,6 @@ async function main() {
       el(id).setAttribute('aria-pressed', String(on))
     }
   }
-  function confirm(open: boolean) {
-    el('confirm').hidden = !open
-    el('rest-content').hidden = open
-    el('pause-heading').textContent = open ? 'A new walk' : before === 'title' ? 'Before you go' : 'Rest here'
-    if (open) el('keep').focus()
-  }
   function pause() {
     reportDisplay()
     if (screen === 'pause') return
@@ -229,7 +280,9 @@ async function main() {
     set('pause')
     sound.pause()
     const title = before === 'title'
-    const swap = g.actor.grounded && !g.gesture
+    el('change-hero').hidden = before !== 'game'
+    switchHero.value = g.actor.id
+    const swap = before === 'game' && g.actor.grounded && !g.gesture
     el<HTMLSelectElement>('character').disabled = !swap
     el('character-label').textContent = swap ? 'Character' : 'Character · change on landing'
     el('rest-goal').hidden = title
@@ -244,20 +297,12 @@ async function main() {
     el('save-status').textContent = saves.failed
       ? 'Progress lasts only until this tab closes.'
       : 'Progress saves in this browser. The grove waits for you.'
-    confirm(false)
+    el('pause-heading').textContent = title ? 'Before you go' : 'Rest here'
     changeTab(title)
     el('resume').focus({ preventScroll: true })
     el('panel').scrollTop = 0
   }
   function unpause() {
-    if (!el('confirm').hidden) {
-      confirm(false)
-      if (before === 'title') {
-        set('title')
-        el('new-walk').focus()
-      } else el('restart').focus()
-      return
-    }
     set(before)
     if (before !== 'title') void enableSound()
     stamp = performance.now()
@@ -278,16 +323,19 @@ async function main() {
       toggleSound()
       return true
     }
-    if (screen === 'title') {
+    if (screen === 'guardian') {
       if (code === 'Escape') {
-        pause()
-        return true
+        if (replaceWalk.open) {
+          replaceWalk.close()
+          el('guardian-begin').focus()
+        } else backFromPicker()
       }
-      if (code === 'Enter' || code === 'Space') {
-        begin()
-        return true
-      }
-      begin(false, true)
+      return true
+    }
+    if (screen === 'title') {
+      if (code === 'Escape') pause()
+      else if (code === 'Enter' || code === 'Space') enter()
+      return true
     } else if (screen === 'story') {
       skip()
       if (code === 'Escape' || code === 'Enter') return true
@@ -312,11 +360,11 @@ async function main() {
     return false
   }
   const acts: Record<string, () => void> = {
-    begin: () => begin(),
-    'new-walk': () => {
-      pause()
-      confirm(true)
-    },
+    begin: enter,
+    'new-walk': chooseGuardian,
+    'guardian-back': backFromPicker,
+    'guardian-begin': confirmWalk,
+    'guardian-audio': toggleSound,
     skip,
     menu: pause,
     options: pause,
@@ -344,9 +392,11 @@ async function main() {
       write()
       unpause()
     },
-    restart: () => confirm(true),
-    keep: unpause,
-    reset: () => begin(true),
+    restart: chooseGuardian,
+    keep: backFromPicker,
+    reset: () => {
+      if (replaceWalk.open) startWalk()
+    },
   }
   for (let [id, fn] of Object.entries(acts))
     el(id).addEventListener('click', () => {
@@ -355,10 +405,13 @@ async function main() {
       if (screen === 'game') canvas.focus({ preventScroll: true })
     })
   document.addEventListener('keydown', (e) => {
-    if (website.open || e.code !== 'Tab' || screen !== 'pause') return
-    const list = Array.from(el('rest').querySelectorAll<HTMLElement>('button,select,input,summary')).filter(
-      (e) => !!e.offsetWidth,
-    )
+    if (website.open || e.code !== 'Tab' || (screen !== 'pause' && screen !== 'guardian') || replaceWalk.open)
+      return
+    const list = Array.from(
+      el(screen === 'guardian' ? 'guardians' : 'rest').querySelectorAll<HTMLElement>(
+        'button,select,input,summary',
+      ),
+    ).filter((e) => !!e.offsetWidth && e.tabIndex >= 0 && !e.matches(':disabled'))
     if (document.activeElement === list[0] && e.shiftKey) {
       e.preventDefault()
       list.at(-1)?.focus()
@@ -374,7 +427,8 @@ async function main() {
   })
   window.addEventListener('pagehide', write)
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && screen !== 'title' && screen !== 'pause') pause()
+    if (document.hidden && screen === 'guardian') sound.pause()
+    if (document.hidden && (screen === 'game' || screen === 'story')) pause()
     stamp = performance.now()
     metricAt = frameCount = 0
     budget.resume()
@@ -410,6 +464,12 @@ async function main() {
       return
     }
     const dt = Math.min(0.32, elapsed)
+    if (screen === 'guardian') {
+      // Hold the last landscape frame. The picker updates only the two rigs.
+      characters.draw(now * 0.001, prefs.steady || systemMotion.matches, view.lightOnly)
+      requestAnimationFrame(frame)
+      return
+    }
     if (screen !== 'pause') time += Math.min(1, elapsed)
     if (screen === 'story') {
       const line = Math.floor((time - opening) / 3)
@@ -448,7 +508,6 @@ async function main() {
       if (budget.sample(elapsed * 1000, idle)) selectDetail()
     }
     view.render(time, dt, title, prefs.steady)
-    if (screen === 'title') characters.draw(time, prefs.steady, view.lightOnly)
     if (screen === 'pause') reportDisplay()
     dirty = false
     if (screen === 'game') {
@@ -458,7 +517,8 @@ async function main() {
     if (!loaded) {
       view.prepareTrail()
       el('boot').hidden = true
-      characters.label(!!resume)
+      labelEntrance()
+      canvas.inert = true
       el('begin').hidden = false
       loaded = true
     }

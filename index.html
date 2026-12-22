@@ -60,19 +60,9 @@
           <h1>The World<br />We Grow</h1>
           <div id="entrance">
             <p id="boot" role="status">Waking the valley…</p>
-            <button id="begin" class="primary" hidden>Begin</button>
+            <button id="begin" class="primary" hidden>New walk</button>
             <button id="new-walk" hidden>New walk</button>
           </div>
-        </div>
-        <div id="characters" role="radiogroup" aria-labelledby="choose">
-          <h2 id="choose">Choose your character</h2>
-          <canvas id="portraits" width="732" height="657" aria-hidden="true"></canvas>
-          <button id="choose-cedar" class="walk-as" role="radio" aria-checked="true">
-            <span>Cedar</span>
-          </button>
-          <button id="choose-redwood" class="walk-as" role="radio" tabindex="-1" aria-checked="false">
-            <span>Redwood</span>
-          </button>
         </div>
         <div class="edge" id="title-settings">
           <button id="title-sound" class="disc" aria-label="Mute sound">
@@ -99,6 +89,28 @@
             <svg><use href="#tune" /></svg>
           </button>
         </div>
+      </section>
+      <section id="guardians" hidden aria-labelledby="choose">
+        <canvas id="grove-shade" aria-hidden="true"></canvas>
+        <button id="guardian-back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Back</button>
+        <button id="guardian-audio" class="disc" aria-label="Mute sound"><svg><use href="#sound" /></svg></button>
+        <h2 id="choose">Choose your guardian</h2>
+        <div id="characters" role="radiogroup" aria-labelledby="choose">
+          <canvas id="portraits" width="720" height="480" aria-hidden="true"></canvas>
+          <button id="choose-cedar" class="walk-as" role="radio" aria-checked="true">
+            <span>Cedar</span>
+          </button>
+          <button id="choose-redwood" class="walk-as" role="radio" tabindex="-1" aria-checked="false">
+            <span>Redwood</span>
+          </button>
+        </div>
+        <button id="guardian-begin" class="primary">Begin</button>
+        <dialog id="confirm" aria-labelledby="replace-title" aria-describedby="replace-help">
+          <h3 id="replace-title">Start a new walk?</h3>
+          <p id="replace-help">This replaces your saved walk on this browser.</p>
+          <button id="keep" autofocus>Keep this walk</button>
+          <button id="reset" class="primary">Start again</button>
+        </dialog>
       </section>
       <section id="story" hidden aria-label="Opening story">
         <p id="narration" aria-live="polite"></p>
@@ -261,7 +273,7 @@
               </p>
             </div>
             <div id="settings" hidden>
-              <label><span id="character-label">Character</span>
+              <label id="change-hero"><span id="character-label">Character</span>
                 <select id="character">
                   <option value="cedar">Cedar</option>
                   <option value="redwood">Redwood</option>
@@ -311,11 +323,6 @@
               <button id="tidy" hidden>Restore scenery</button><button id="restart">New walk</button>
             </div>
             <p id="save-status"></p>
-          </div>
-          <div id="confirm" hidden>
-            <p>Begin again at Rain Meadow? This replaces your current walk on this browser.</p>
-            <button id="keep" class="primary">Keep this walk</button>
-            <button id="reset" class="choice">Start again</button>
           </div>
         </div>
       </section>

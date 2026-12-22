@@ -38,6 +38,8 @@ export type Cue =
   | 'bloom'
   | 'throw'
 export interface Snapshot {
+  // An absent or unrecognized guardian keeps the original Cedar walk.
+  hero?: Hero
   chapter: Save
   mask: number
   links: Waterways
@@ -79,7 +81,7 @@ export class Adventure {
   constructor(
     readonly land: Surface,
     saved?: Snapshot,
-    hero: Hero = 'cedar',
+    hero: Hero = saved?.hero === 'redwood' ? 'redwood' : 'cedar',
   ) {
     this.actor.id = hero
     this.contacts = new Contacts(land, saved?.changes)
@@ -171,6 +173,7 @@ export class Adventure {
       ...(this.creek.anchor ? { anchor: { ...this.creek.anchor } } : {}),
       ...(changes ? { changes } : {}),
       ...(perch ? { perch } : {}),
+      hero: this.actor.id,
       chapter: this.story,
       mask: this.mask,
       links: structuredClone(this.links),

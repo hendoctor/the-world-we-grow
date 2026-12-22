@@ -35,7 +35,7 @@ const supported = new Set([
   'Escape',
   'Enter',
 ])
-export type Screens = 'title' | 'story' | 'game' | 'pause'
+export type Screens = 'title' | 'guardian' | 'story' | 'game' | 'pause'
 
 export class Input {
   held = new Set<string>()
@@ -109,6 +109,7 @@ export class Input {
       if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.isComposing || !supported.has(e.code))
         return
       if (this.screen() === 'pause' && e.code !== 'Escape') return
+      if (this.screen() === 'guardian' && e.code !== 'Escape' && e.code !== 'KeyM') return
       if ((e.code === 'Enter' || e.code === 'Space') && e.target instanceof HTMLButtonElement) return
       e.preventDefault()
       if (e.repeat) return
@@ -223,7 +224,13 @@ export class Input {
         canvas.focus({ preventScroll: true })
         return
       }
-      if (e.button !== 0 || this.screen() === 'title' || this.screen() === 'pause') return
+      if (
+        e.button !== 0 ||
+        this.screen() === 'title' ||
+        this.screen() === 'guardian' ||
+        this.screen() === 'pause'
+      )
+        return
       const grip =
         this.screen() === 'game' && !this.held.has('KeyE') && !this.fingers.has('KeyE')
           ? this.pick(e.clientX, e.clientY, e.pointerType === 'touch')

@@ -56,3 +56,45 @@ test('newer schemas remain reserved in both namespaces', () => {
   assert.equal(m.get(legacyPrefix + 'a'), rec(9))
   assert.equal(JSON.parse(m.get(prefix + 'b')!).revision, 10)
 })
+
+test('a walk without a guardian or with an unknown id stays readable as Cedar', () => {
+  const { m, storage, basin, old } = make()
+  const { hero, ...original } = old
+  assert.equal(hero, 'cedar')
+  for (const state of [original, { ...original, hero: 'other' }, { ...original, hero: null }]) {
+    const raw = JSON.stringify({ schema: 1, revision: 17, terrain: 2, state })
+    m.set(prefix + 'a', raw)
+    const reader = new Saves(basin, storage)
+    const saved = reader.read()
+    assert(saved)
+    const walk = new Adventure(basin, saved)
+    assert.equal(walk.actor.id, 'cedar')
+    assert.deepEqual(walk.snapshot(), old)
+    assert.equal(m.get(prefix + 'a'), raw)
+    assert.equal(m.size, 1)
+    walk.contacts.bodies.dispose()
+  }
+})
+test('Continue and the backup slot recover the guardian that belongs to each checkpoint', () => {
+  const { m, storage, basin, old } = make()
+  const writer = new Saves(basin, storage)
+  const redwood = { ...old, hero: 'redwood' as const, view: { ...old.view, first: true } }
+  assert(writer.write(redwood))
+  const continued = new Adventure(basin, new Saves(basin, storage).read())
+  assert.equal(continued.actor.id, 'redwood')
+  assert.deepEqual(continued.snapshot(), redwood)
+  continued.actor.id = 'cedar'
+  const next = continued.snapshot()
+  assert.deepEqual(next, { ...redwood, hero: 'cedar' })
+  assert(writer.write(next))
+  const keep = new Saves(basin, storage)
+  assert.deepEqual(keep.read(), next)
+  assert.equal(keep.revision, 2)
+  m.set(prefix + 'b', '{"schema":1')
+  const damaged = [...m]
+  const backup = new Saves(basin, storage)
+  assert.deepEqual(backup.read(), redwood)
+  assert.equal(backup.revision, 1)
+  assert.deepEqual([...m], damaged)
+  continued.contacts.bodies.dispose()
+})

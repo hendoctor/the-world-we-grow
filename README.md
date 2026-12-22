@@ -17,9 +17,11 @@ npm ci
 npm run dev
 ```
 
-Open the local address printed by Vite. Choose Cedar or Redwood with a click, a tap or the arrow keys. Choose **Begin** for a first walk. With a save, choose **Continue** to return to the same checkpoint or **New walk** to start again after confirmation.
+Open the local address printed by Vite and choose **New walk**. In **Choose your guardian**, click, tap, swipe or use the arrow keys to select Cedar or Redwood. Choose **Begin** to enter the opening. **Back** and Escape leave your saved walk intact.
 
-Cedar has a short springy stride. Redwood takes longer steps and folds lower under the arch. Both have the same running speed, jump impulse, reach and leverage. You can switch in **Pause → Settings → Character** while standing on solid ground. The character preference is stored separately from progress. Existing saves start as Cedar until you choose otherwise. Saves stay in the current browser on that address.
+With a checkpoint, **Continue** goes straight to the saved walk with its guardian. Starting over from the title or pause menu asks for confirmation after **Begin**. **Keep this walk** returns without replacing progress.
+
+Cedar has a short springy stride. Redwood takes longer steps and folds lower under the arch. Both have the same running speed, jump impulse, reach and leverage. You can switch in **Pause → Settings → Character** while standing on solid ground. The checkpoint stores your guardian. Walks saved before character selection open as Cedar. Saves stay in the current browser on that address.
 
 ## Controls
 
