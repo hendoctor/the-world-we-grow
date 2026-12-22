@@ -1,0 +1,85 @@
+{
+  "revision": 3,
+  "initialStateLandscapeOnly": true,
+  "finalGuardianInsertsPending": true,
+  "publicWorldCommit": "7bf321eaac31743f87a4d5849c8ce2e1d112b649",
+  "musicPeriodFrames": 3456000,
+  "sampleRate": 48000,
+  "files": [
+    {
+      "file": "old-culvert/audio/01-creek-remembers-forest-walk.m4a",
+      "bytes": 1477464,
+      "sha256": "ce10def7ba2c65d7805171b80e4acd0b635d573450c065acbf2ba386be33535b"
+    },
+    {
+      "file": "old-culvert/audio/01-creek-remembers-forest-walk.ogg",
+      "bytes": 969048,
+      "sha256": "b0df9be23e503780d877de2a5866b684d6d1772c64b5926508c3300c92236318"
+    },
+    {
+      "file": "old-culvert/audio/02-under-alder-and-rain.m4a",
+      "bytes": 1471540,
+      "sha256": "89a0caff778fda2fc57dd31537fe1a2ddebb65a18ca6968933cc2d5d22b47a5c"
+    },
+    {
+      "file": "old-culvert/audio/02-under-alder-and-rain.ogg",
+      "bytes": 1073310,
+      "sha256": "c4b770ddda99c7f352ffeb91977ec4c1321b1181e239a02e06484feaea455570"
+    },
+    {
+      "file": "old-culvert/audio/03-threads-beneath-the-stones.m4a",
+      "bytes": 1485379,
+      "sha256": "e8dc5571e8eed2f79f0fdae22a4db1618c510be4420040ded48e13062833b310"
+    },
+    {
+      "file": "old-culvert/audio/03-threads-beneath-the-stones.ogg",
+      "bytes": 1039117,
+      "sha256": "8cf0a59958f6c460e568b042614c7d1cf12227e04c88779c07f31e4d5db2282d"
+    },
+    {
+      "file": "old-culvert/audio/04-the-valley-drinks-again.m4a",
+      "bytes": 1486556,
+      "sha256": "f6404cf6aed0c4401da49c0268d7cb0be386381f79608d86cbc0b6953a5db637"
+    },
+    {
+      "file": "old-culvert/audio/04-the-valley-drinks-again.ogg",
+      "bytes": 1012680,
+      "sha256": "7fe9d24b21e967ae0a84c05bff0ba4a3a1c046acd4e04ef7a23c0da1b8a11e9b"
+    },
+    {
+      "file": "old-culvert/audio/05-the-forest-opens.m4a",
+      "bytes": 1479615,
+      "sha256": "3e5afa61a8a64d5a24ab33a4ca0dc8e39c44e31c6d206aec8a7d7b711a27c384"
+    },
+    {
+      "file": "old-culvert/audio/05-the-forest-opens.ogg",
+      "bytes": 987968,
+      "sha256": "53b29467e5de6a0c28982dbeb1bbfd3d82974daf3b97176265683be6c75a39b2"
+    },
+    {
+      "file": "old-culvert/menu-mobile.mp4",
+      "bytes": 1727716,
+      "sha256": "6f0c2cda2678ac9b80a5113f468862d771bfdc9c39838dc2d49074f3325bb34d"
+    },
+    {
+      "file": "old-culvert/menu.mp4",
+      "bytes": 3015457,
+      "sha256": "97ef2b7fb98a7f994bd7ad28e0fabd306b0c152c19ede97d8efdacce1691d704"
+    },
+    {
+      "file": "old-culvert/poster-mobile.jpg",
+      "bytes": 39479,
+      "sha256": "e749a7240ff27ad6bd25fbfa24be6c63ad425e267360bd67973ef2d1584fc92f"
+    },
+    {
+      "file": "old-culvert/poster.jpg",
+      "bytes": 124947,
+      "sha256": "9b6d8f0a9d86e68b1dbe517000da4bea1534685c73eb8c55db14aa501053276d"
+    },
+    {
+      "file": "old-culvert/provenance.txt",
+      "bytes": 1909,
+      "sha256": "60621cf3df7f48eff613d58a9a859932c8059a413a1f5702f5a46b9028d99e8e"
+    }
+  ]
+}

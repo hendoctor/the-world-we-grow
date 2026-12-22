@@ -1,0 +1,30 @@
+OLD CULVERT / ORIGINAL SOUNDTRACK AND LANDSCAPE CAPTURE — REVISION 3
+
+Five cues were composed and synthesized locally for The World We Grow. The
+instruments are procedural acoustic-style emulations: wooden/breathy flute,
+plucked strings, wooden mallet, hand drum, shaker and a subtle synthetic vowel.
+No live instrument or human vocal recording is represented. No third-party
+recording, copyrighted theme, purchased sample, or external reference footage
+is embedded. The project owner requested these original assets for this game.
+
+The 27-second silent landscape film was captured from the authentic public
+v7 world at commit 7bf321eaac31743f87a4d5849c8ce2e1d112b649. Director cameras
+show the initial creek, stone culvert, canopy and path. No restoration state,
+quest payoff, altered geography, baked UI or invented gameplay is shown.
+This landscape cut contains no final guardian character inserts. Those inserts
+require coordinated capture against the completed character revision before
+the candidate is considered ready for release.
+
+Music: D major / B minor, 90 quarter-notes per minute, 6/8, 36 bars, 72 seconds.
+Each audio file has 250 ms periodic codec guards. Runtime extracts [0.25,72.25)
+and loops exactly 72 seconds. Crossfades preserve phase on 2-second bars, last
+8 seconds, and use equal-power curves with exact zero/one endpoints. The
+dedicated menu cue shares this clock but is released for the quiet opening.
+No continuous creek, bird or footstep bed is in the music. Existing spatial
+environment audio remains the only continuous nature source.
+
+Editable scores, MIDI, six aligned lossless stems, WAV masters, reproducible
+synthesis/capture scripts and QA reports are retained in the owner's local
+soundtrack project. The shipped compact files are recorded with exact hashes
+and sizes in manifest.json. No private source/reference media or credentials
+are part of this asset directory.

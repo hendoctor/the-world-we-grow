@@ -13,6 +13,7 @@ import { pickGrip } from './interface/grip'
 import { Hud } from './interface/hud'
 import { rootedWebsite } from './interface/rooted'
 import { settings, sync, listen, type Preferences } from './interface/preferences'
+import { MenuFilm } from './interface/menuFilm'
 const canvas = el<HTMLCanvasElement>('scene')
 const issue = el('issue')
 function error(e: unknown) {
@@ -23,12 +24,16 @@ function error(e: unknown) {
 async function main() {
   const website = rootedWebsite()
   const prefs = settings()
+  const menuFilm = new MenuFilm(el<HTMLVideoElement>('menu-film'))
+  menuFilm.setReducedMotion(prefs.steady || !prefs.menuMotion)
   const view = await Viewport.create(canvas)
   const saves = new Saves(view.basin, browserStore())
   let resume = saves.read()
   let g = view.game
   const hud = new Hud(view)
   const sound = new Soundscape()
+  sound.attachGame(g)
+  el('music-option').hidden = !sound.musicAvailable
   let screen: Screens = 'title',
     before: Screens = 'title',
     time = 0,
@@ -39,6 +44,7 @@ async function main() {
     lastRevision = -1,
     loaded = false,
     contextLost = false
+  let titleSoundUnlocked = false
   const budget = new FrameBudget(view.lightOnly)
   let appliedQuality: Preferences['quality'] | undefined
   let frameCount = 0,
@@ -59,7 +65,10 @@ async function main() {
     () => Math.atan(1 / view.camera.projectionMatrix.elements[0]),
     (x, y, touch) => pickGrip(g, view.camera, canvas.getBoundingClientRect(), x, y, touch),
   )
+  website.addEventListener('open', () => { menuFilm.setActive(false); sound.pause() })
   website.addEventListener('close', () => {
+    menuFilm.setActive(screen === 'title')
+    if (screen === 'title' && titleSoundUnlocked) void enableSound()
     // Time spent reading the website is not a slow frame or game time.
     stamp = performance.now()
     metricAt = frameCount = 0
@@ -84,19 +93,24 @@ async function main() {
   }
   function apply(k?: keyof Preferences) {
     sync(prefs)
+    if (!titleSoundUnlocked) el('title-sound').setAttribute('aria-label', prefs.volume ? 'Start title sound' : 'Sound muted; enable title sound')
     view.display.choose(prefs.display)
     view.photo.setControls(prefs.exposure, prefs.adaptation)
     reportDisplay()
     if (k === 'exposure' || k === 'adaptation' || k === 'display') dirty = true
     input.guide = prefs.guide
     input.speed = prefs.look / 100
+    sound.setMusicEnabled(prefs.music)
+    sound.musicVolume(prefs.musicVolume * .01)
+    sound.volume(prefs.volume * 0.01)
+    menuFilm.setReducedMotion(prefs.steady || !prefs.menuMotion)
     // Captions, guide, volume and camera controls must not reset resolution.
     if (appliedQuality !== prefs.quality) {
       appliedQuality = prefs.quality
       budget.resume()
       selectDetail()
     }
-    if (k === 'volume' && screen === 'game') {
+    if ((k === 'volume' || k === 'music') && (screen === 'game' || screen === 'story' || (screen === 'title' && titleSoundUnlocked))) {
       void enableSound()
     }
     if (k === 'touchMode') input.reset()
@@ -114,14 +128,22 @@ async function main() {
     }
   }
   function toggleSound() {
+    if (screen === 'title' && !titleSoundUnlocked) {
+      titleSoundUnlocked = true
+      // An explicit sound gesture can unmute. Begin never changes saved mute.
+      if (!prefs.volume) prefs.volume = previousVolume
+      apply('volume'); void enableSound(); return
+    }
     if (prefs.volume) previousVolume = prefs.volume
     prefs.volume = prefs.volume ? 0 : previousVolume
     apply('volume')
-    if (screen === 'story') void enableSound()
+    if (screen === 'story' || screen === 'title') void enableSound()
   }
   function set(next: Screens) {
     input.reset()
     screen = next
+    menuFilm.setActive(next === 'title')
+    if (next !== 'pause') sound.setScene(next)
     // Pause, restart and practice visits can be separated by minutes.
     // Never count menu time as one slow game frame or show the old position.
     metricAt = frameCount = 0
@@ -158,10 +180,10 @@ async function main() {
   }
   function begin(fresh = false, bypass = false) {
     if (!loaded) return
-    void enableSound()
     if (resume && !fresh) {
       g = new Adventure(view.basin, resume)
       view.setGame(g)
+      sound.attachGame(g)
       view.wildlife.remember(resume.wildlife)
       set('game')
       hud.begin(time, false)
@@ -169,6 +191,7 @@ async function main() {
       if (fresh) {
         g = new Adventure(view.basin)
         view.setGame(g)
+        sound.attachGame(g)
         lastSave = -1
         lastRevision = -1
       }
@@ -177,6 +200,8 @@ async function main() {
       set('story')
       if (bypass) skip()
     }
+    // Choose quiet story / persisted chapter music before beginning a decode.
+    void enableSound()
     stamp = performance.now()
     remainder = 0
     updateCameraLabel()
@@ -240,7 +265,7 @@ async function main() {
       return
     }
     set(before)
-    if (before !== 'title') void enableSound()
+    if (before !== 'title' || titleSoundUnlocked) void enableSound()
     stamp = performance.now()
     remainder = 0
   }
@@ -301,6 +326,7 @@ async function main() {
     close: unpause,
     audio: toggleSound,
     'title-sound': toggleSound,
+    'menu-motion': () => { prefs.menuMotion = !prefs.menuMotion; apply('menuMotion') },
     guidance: guide,
     prompt: () => {
       input.tap = true
@@ -354,6 +380,8 @@ async function main() {
   })
   window.addEventListener('pagehide', write)
   document.addEventListener('visibilitychange', () => {
+    if (document.hidden && screen === 'title') sound.pause()
+    else if (!document.hidden && !website.open && screen === 'title' && titleSoundUnlocked) void enableSound()
     if (document.hidden && screen !== 'title' && screen !== 'pause') pause()
     stamp = performance.now()
     metricAt = frameCount = 0
@@ -385,6 +413,7 @@ async function main() {
       document.hidden ||
       contextLost ||
       (screen === 'pause' && !dirty && !view.display.dirty)
+      || (screen === 'title' && loaded && !dirty && !view.display.dirty)
     ) {
       requestAnimationFrame(frame)
       return
@@ -392,6 +421,7 @@ async function main() {
     const dt = Math.min(0.32, elapsed)
     if (screen !== 'pause') time += Math.min(1, elapsed)
     if (screen === 'story') {
+      sound.intro(time - opening)
       const line = Math.floor((time - opening) / 3)
       if (line >= intro.length) skip()
       else if (el('narration').textContent !== intro[line]) el('narration').textContent = intro[line]
@@ -406,8 +436,10 @@ async function main() {
         view.wildlife.listen(g, STEP)
         remainder -= STEP
       }
-      for (const { kind } of g.drain()) {
-        sound.cue(kind, g.water && g.actor.y < 0.05)
+      const feedback = g.drain()
+      sound.progress(g, feedback)
+      for (const { kind, at } of feedback) {
+        sound.cue(kind, g.water && g.actor.y < 0.05, at)
         if (prefs.haptics && prefs.touchMode && (kind === 'grip' || kind === 'catch')) {
           try {
             navigator.vibrate?.(kind === 'grip' ? 14 : 9)
@@ -439,6 +471,7 @@ async function main() {
       el('begin').textContent = resume ? 'Continue' : 'Begin'
       el('begin').hidden = false
       loaded = true
+      menuFilm.markReady()
     }
     frameCount++
     if (!metricAt || now - metricAt > 1300) {

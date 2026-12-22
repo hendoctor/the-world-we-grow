@@ -2,8 +2,7 @@ import { el } from './input'
 
 const homepage = 'https://rootedai.tech/'
 
-// Title is silent and the pause menu has already stopped sound and controls.
-// Keep both intact under a native modal, including the active tab and scroll.
+// Keep the game under a native modal, including its active tab and scroll.
 export function rootedWebsite() {
   const dialog = el<HTMLDialogElement>('rooted-website')
   const close = el<HTMLButtonElement>('rooted-close')
@@ -26,6 +25,7 @@ export function rootedWebsite() {
     // Make no connection, even a speculative one for the link, before activation.
     external.href = homepage
     dialog.showModal()
+    dialog.dispatchEvent(new Event('open'))
     close.focus({ preventScroll: true })
     const frame = document.createElement('iframe')
     frame.title = 'RootedAI'
