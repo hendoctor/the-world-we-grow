@@ -269,13 +269,19 @@ export class Adventure {
     const newRoot = input.brace && !this.wasBrace,
       newReach = input.reachPressed || (input.reach && !this.wasReach)
     const key = active?.action === 'brace' ? newRoot : active?.action === 'reach' ? newReach : input.plant
-    if (active && this.actor.grounded && (input.tap || key)) this.activate(active)
+    if (
+      active &&
+      this.actor.grounded &&
+      (input.tap || (key && !(input.touchBrace && (this.branch.target || input.grip))))
+    )
+      this.activate(active)
     else {
-      if (newRoot) this.gripPulse = 0.56
+      if (newRoot && !input.touchBrace) this.gripPulse = 0.56
     }
     const riding = !!this.branch.target?.anchor
     const dynamics = this.contacts.bodies
     const dirty = dynamics.revision
+    if (input.cancelReach && input.flick) this.traverse.flick(this, input.flick)
     this.branch.step(this, input, newReach || input.hook !== undefined)
     this.wasBrace = input.brace
     this.wasReach = input.reach

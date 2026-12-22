@@ -26,7 +26,7 @@ export type Effort =
   | 'heavy'
   | 'blocked'
   | 'unavailable'
-export type MovementSound = 'climb' | 'mantle' | 'creak' | 'grind' | 'lift' | 'stone-grip'
+export type MovementSound = 'climb' | 'mantle' | 'creak' | 'grind' | 'lift' | 'toss' | 'stone-grip'
 export const liftLimit = (a: Actor) => Math.round(25 + (a.growth - 0.5) * 36)
 const sideInput = (i: Intent) => clamp(dot(i.move, perp(forward(i.yaw))), -1, 1)
 const forwardInput = (i: Intent) => clamp(dot(i.move, forward(i.yaw)), -1, 1)
@@ -150,6 +150,21 @@ export class Traverse {
     this.anchored = true
     this.ascend(g, t, input)
     return true
+  }
+  /** A flick releases every grip, but only a loose hand-sized load can
+   * leave the ground. Never bypass the normal leverage test for a joint. */
+  flick(g: Adventure, amount: number) {
+    const b = g.branch,
+      t = b.target?.anchor
+    if (!Number.isFinite(amount) || !amount || !b.direct || !b.caught || !t || g.gesture) return
+    const { h } = t,
+      a = g.actor,
+      dyn = g.contacts.bodies
+    if (!h.mass || h.mass > liftLimit(a) || (!dyn.changed.has(h.id) && (h.lodged || h.force >= 250))) return
+    if (length3(hand(a), t.point) > reach + 0.1 || !g.contacts.clear(hand(a), t.point, g.log.offset, h))
+      return
+    const side = perp(forward(g.view.yaw))
+    if (dyn.toss(a, h, side, clamp(amount, -1, 1))) g.cue('toss')
   }
   private work(g: Adventure, t: Anchor, input: Intent) {
     const a = g.actor,

@@ -137,8 +137,10 @@
           ><span><kbd>H</kbd> Guide</span>
         </div>
         <div id="touch" hidden>
-          <div id="stick" role="group" aria-label="Drag to walk"><span></span></div>
-          <div id="thumb">
+          <div id="stick" role="group" aria-label="Drag to walk. Push past the ring to sprint.">
+            <span></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 14 7-5 7 5M5 8l7-5 7 5" /></svg>
+          </div>
+          <div id="thumb" hidden>
             <button id="sprint" aria-label="Sprint" aria-pressed="false">
               <svg><use href="#rush" /></svg><span>Sprint</span>
             </button>
@@ -225,6 +227,22 @@
                 <dt>Rest · Resume</dt>
                 <dd>Esc</dd>
               </dl>
+              <section id="gesture-help" aria-label="Touch gestures">
+                <dl>
+                  <dt>Walk</dt><dd>Drag the stick</dd>
+                  <dt>Sprint</dt><dd>Push past the ring</dd>
+                  <dt>Look around</dt><dd>Drag open space</dd>
+                  <dt>Jump</dt><dd>Double-tap</dd>
+                  <dt>Brace roots</dt><dd>Hold still</dd>
+                  <dt>Grab</dt><dd>Tap a target</dd>
+                  <dt>Move it</dt><dd>Drag after grabbing</dd>
+                  <dt>Let go</dt><dd>Swipe up</dd>
+                  <dt>Throw a light piece</dt><dd>Flick sideways</dd>
+                </dl>
+                <p>You can also drag wood or a stone in one stroke and lift your finger to drop it.</p>
+                <p>Tap a climbing mark, then steer with the stick. Double-tap to pull up or lift a light load.</p>
+                <p>Hold on bare soil by the jam to plant a cone. Tap the compass for help. Tap a task to gather or plant a seed.</p>
+              </section>
               <p id="touch-help">
                 Drag the left circle to walk. Tap Sprint or pull past the rim to run. Lift your thumb to stop.
                 Drag wood or a stone to move it. Slide up to lift light pieces. Lift your finger to let go.
@@ -264,6 +282,7 @@
               <label>Larger prompts <input id="large" type="checkbox" /></label>
               <label>Trail guide <input id="guide" type="checkbox" /></label>
               <label>Touch controls <input id="touchMode" type="checkbox" /></label>
+              <label id="classic-option" hidden>Classic action buttons <input id="classicButtons" type="checkbox" /></label>
               <label>Frame statistics <input id="metrics" type="checkbox" /></label>
               <details id="photograph">
                 <summary>Light &amp; display</summary>

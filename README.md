@@ -34,7 +34,22 @@ Open the local address printed by Vite. Choose **Begin** for a new walk or **Con
 | Show the trail guide or face the goal | H or F |
 | Pause or resume | Escape |
 
-On a touchscreen, use the left circle to move and drag open space to look around. Touch wood or a stone and drag it with Cedar’s branch. Lift your finger to release. The branch and root buttons still work for climbing and pulling.
+### Touchscreen
+
+Drag the left stick to walk and push past its ring to sprint. Use a second finger to act while you move. Drag open space to look around when your branch is free.
+
+| Gesture | Action |
+| --- | --- |
+| Double-tap | Jump, pull up on a climb or lift a light load |
+| Tap a reachable piece | Catch it and keep your grip |
+| Drag while gripping | Move the piece. Lift your finger and drag again to keep moving it |
+| Hold still | Brace your roots. Keep holding to pull from a firm stance |
+| Swipe up while gripping | Let go gently |
+| Flick sideways and lift | Throw a loose, light piece |
+
+For a quick move, drag a piece directly without a first tap and lift your finger to drop it. To climb, tap the climbing mark and steer with the stick. Hold on bare soil near the jam to plant a cone. Tap a task when it appears to gather or plant a seed. The compass toggles the trail guide.
+
+**Pause → Controls** shows the gestures. **Settings → Classic action buttons** brings back Sprint, branch, roots and jump.
 
 At the first windfall, slide the log along the bank or jump over it. At the stone arch, stand on the bank and drag the end of the alder toward you. Cedar braces as you pull. Firm soil and a cone planted nearby give his roots more leverage. Moving the smaller stone changes the water around it. The passage opens once the timber is clear of the channel. You can also cross over the bridge.
 
