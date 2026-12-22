@@ -35,7 +35,7 @@ export interface Chapter {
 }
 
 export type Command =
-  | { kind: 'start'; actor: 'cedar' }
+  | { kind: 'start'; actor: Actor }
   | { kind: 'enter'; actor: Actor; site: Site }
   | { kind: 'tap'; actor: Actor; site: Site; action: Tap }
 export type Effect = 'start' | 'farm' | Tap | 'flow' | Weather
@@ -88,25 +88,27 @@ export function hint(c: Chapter, s: Save): string | null {
 }
 
 // Both tasks can be attempted immediately.
-export function available(s: Save, actor: Actor): Tap[] {
+// The solo host supplies the player role. The original companion rules
+// remain valid for older callers and the serialized chapter stays unchanged.
+export function available(s: Save, actor: Actor, player: Actor = 'cedar'): Tap[] {
   if (!s.started || s.seed === 'planted') return []
-  if (flowing(s)) return actor === 'cedar' ? [s.seed === 'held' ? 'sow' : 'take'] : []
+  if (flowing(s)) return actor === player ? [s.seed === 'held' ? 'sow' : 'take'] : []
   const tasks: Tap[] = []
   if (!s.brace) tasks.push('brace')
   if (!s.peel) tasks.push('peel')
   return tasks
 }
 
-export function step(c: Chapter, s: Save, e: Command): Result {
+export function step(c: Chapter, s: Save, e: Command, player: Actor = 'cedar'): Result {
   const same: Result = { state: s, effects: [] }
   if (e.actor !== 'cedar' && e.actor !== 'redwood') return same
   if (e.kind === 'start') {
-    return e.actor !== 'cedar' || s.started ? same : { state: { ...s, started: true }, effects: ['start'] }
+    return e.actor !== player || s.started ? same : { state: { ...s, started: true }, effects: ['start'] }
   }
   if (!s.started || !sites.includes(e.site)) return same
   if (e.kind === 'enter') {
     if (s.seed === 'planted') {
-      if (e.actor !== 'cedar' || e.site === s.last) return same
+      if (e.actor !== player || e.site === s.last) return same
       const next = c.cycle[(weather.indexOf(s.weather) + 1) % c.cycle.length]!.stage
       return { state: { ...s, last: e.site, weather: next }, effects: [next] }
     }
@@ -114,7 +116,11 @@ export function step(c: Chapter, s: Save, e: Command): Result {
     if (e.site === 'pipe' && !s.heard) return { state: { ...s, heard: true }, effects: [] }
     return same
   }
-  if (e.kind !== 'tap' || !available(s, e.actor).includes(e.action) || c.actions[e.action].site !== e.site)
+  if (
+    e.kind !== 'tap' ||
+    !available(s, e.actor, player).includes(e.action) ||
+    c.actions[e.action].site !== e.site
+  )
     return same
   if (e.action === 'take') return { state: { ...s, seed: 'held' }, effects: ['take'] }
   if (e.action === 'sow') return { state: { ...s, seed: 'planted', last: 'shelter' }, effects: ['sow'] }

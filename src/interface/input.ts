@@ -1,3 +1,4 @@
+import { JumpGesture } from './jumpGesture'
 import { Finish, wheelTravel } from './branchInput'
 import { Orbit } from './orbit'
 import { STEP, rest } from '../game/contracts'
@@ -40,9 +41,12 @@ export class Input {
   held = new Set<string>()
   pressed = new Set<string>()
   steady = false
+  private jumps = new JumpGesture()
   private coast = new Orbit()
   private game?: Adventure
   private reel = 0
+  private click?: { at: number; x: number; y: number }
+  private selected?: { grip: Drag; x: number; y: number; sampled?: boolean }
   private flick?: -1 | 1
   private finish?: Finish
   private drag?: { mouse?: boolean; id: number; x: number; y: number; grip?: Drag; sampled?: boolean }
@@ -116,6 +120,14 @@ export class Input {
         this.toggleSprint()
         return
       }
+      if (e.code === 'KeyQ' || e.code === 'KeyE') {
+        const held = this.selected
+        this.selected = this.click = undefined
+        if (held && e.code === 'KeyE') {
+          this.pressed.add('KeyQ')
+          return
+        }
+      }
       if (e.code === 'KeyE' && this.drag?.grip) return
       if (e.code === 'KeyQ' && this.drag?.grip) this.endDrag()
       if (e.code === 'KeyE') this.startPress(e)
@@ -132,7 +144,8 @@ export class Input {
     window.addEventListener('resize', () => {
       // A rotated screen no longer has the original projected drag plane.
       this.coast.stop()
-      if (this.drag) this.reset()
+      this.jumps.clear()
+      if (this.drag || this.selected || this.stick !== undefined || this.fingers.size) this.reset()
       else this.clearHover()
     })
     // A platform gesture can cancel one finger and leave the others down.
@@ -194,8 +207,11 @@ export class Input {
       }
     })
     canvas.addEventListener('pointerdown', (e) => {
-      if (this.drag) return
       this.coast.stop()
+      if (this.drag || e.pointerType !== 'touch') this.jumps.clear()
+      if (this.drag) return
+      const last = this.selected
+      this.selected = this.click = undefined
       if (e.button === 2 && e.pointerType === 'mouse' && this.screen() === 'game') {
         e.preventDefault()
         this.clearHover()
@@ -217,6 +233,8 @@ export class Input {
       if (!playing) return
       this.canvas.focus({ preventScroll: true })
       canvas.setPointerCapture(e.pointerId)
+      if (grip) this.jumps.clear()
+      else if (e.pointerType === 'touch') this.jumps.start(e.clientX, e.clientY, e.timeStamp)
       const mouse = e.pointerType === 'mouse' && !grip
       if (mouse) this.coast.begin(e.timeStamp)
       this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, grip, mouse }
@@ -225,6 +243,8 @@ export class Input {
         // Preserve mouseup when the primary button is released first
         // in a chord. Touch uses pointer events alone.
         if (e.pointerType !== 'mouse') e.preventDefault()
+        if (e.pointerType === 'mouse' && !last && !this.game?.branch.caught)
+          this.click = { x: e.clientX, y: e.clientY, at: e.timeStamp }
         this.flick = undefined
         this.finish = new Finish()
         this.finish.move(e.clientX, e.clientY, e.timeStamp)
@@ -241,6 +261,9 @@ export class Input {
         return
       }
       const d = this.drag
+      if (e.pointerType === 'touch') this.jumps.move(e.clientX, e.clientY)
+      if (this.click && Math.hypot(this.click.x - e.clientX, this.click.y - e.clientY) > 3)
+        this.click = undefined
       if (d.grip) this.finish?.move(e.clientX, e.clientY, e.timeStamp)
       const apply = (p: PointerEvent) => {
         if (!d.grip) {
@@ -273,10 +296,36 @@ export class Input {
         if (this.drag?.id === (e as PointerEvent).pointerId) {
           if (e.type === 'lostpointercapture') this.reset()
           else {
+            const p = e as PointerEvent
+            if (
+              e.type === 'pointerup' &&
+              p.pointerType === 'touch' &&
+              !this.drag.grip &&
+              this.jumps.finish(p.clientX, p.clientY, e.timeStamp)
+            )
+              this.jump = true
+            // A deliberate mouse click can arrive entirely between frames.
+            // Keep its original hit, never a new ray cast at the next frame.
+            // Any drag, wheel input, cancellation or long hold releases normally.
+            if (
+              e.type === 'pointerup' &&
+              this.click &&
+              this.drag.grip &&
+              !p.buttons &&
+              e.timeStamp - this.click.at >= 0 &&
+              e.timeStamp - this.click.at <= 185 &&
+              Math.hypot(this.click.x - p.clientX, this.click.y - p.clientY) <= 3
+            ) {
+              this.selected = {
+                grip: this.drag.grip,
+                x: this.click.x,
+                y: this.click.y,
+                sampled: this.drag.sampled,
+              }
+            }
             if (e.type === 'pointerup' && this.drag.grip && this.game?.branch.caught)
               this.flick = this.finish?.release(e.timeStamp)
-            if (e.type === 'pointerup' && this.drag.mouse && !this.steady)
-              this.coast.release(e.timeStamp)
+            if (e.type === 'pointerup' && this.drag.mouse && !this.steady) this.coast.release(e.timeStamp)
             else this.coast.stop()
             this.endDrag()
           }
@@ -287,14 +336,18 @@ export class Input {
       'wheel',
       (e) => {
         if (this.screen() !== 'game' || e.ctrlKey || e.metaKey || !e.deltaY) return
+        this.click = undefined
         const b = this.game?.branch
-        const moving = b?.target?.anchor?.h.mass &&
-          (b.direct ? this.drag?.grip?.target.id === b.target.id : b.caught)
-        const picking = this.drag?.grip?.target?.anchor?.h.mass && !this.drag.sampled
+        const moving =
+          b?.target?.anchor?.h.mass &&
+          b.caught &&
+          (b.direct
+            ? (this.drag?.grip ?? this.selected?.grip)?.target?.id === b.target.id
+            : this.gripRelease !== 'hold')
         e.preventDefault()
         this.clearHover()
         this.coast.stop()
-        if (moving || picking) {
+        if (moving) {
           this.reel = clamp(this.reel + wheelTravel(e), -6, 6)
           this.yaw = this.pitch = 0
         } else this.zoom(e.deltaY * 0.00072)
@@ -338,6 +391,7 @@ export class Input {
         if (this.screen() !== 'game' || e.button !== 0 || this.fingers.has(code)) return
         if (code === 'KeyE' && this.drag?.grip) return
         if (code === 'KeyE') this.startPress(e)
+        this.jumps.clear()
         this.fingers.set(code, e.pointerId)
         button.setPointerCapture(e.pointerId)
         button.classList.add('pressed')
@@ -368,6 +422,7 @@ export class Input {
   private endDrag() {
     const id = this.drag?.id
     this.finish = undefined
+    this.click = undefined
     this.reel = 0
     this.drag = undefined
     this.clearHover()
@@ -378,7 +433,8 @@ export class Input {
     // A collision or an exhausted reach can end a hold before pointerup.
     // Let go of the capture without converting that finger into a camera.
     if (this.drag?.sampled && !g.branch.direct) this.endDrag()
-    if (this.drag || !this.hover) return
+    if (this.selected?.sampled && !g.branch.direct) this.selected = undefined
+    if (this.selected || this.drag || !this.hover) return
     if (g.branch.busy || Math.hypot(g.actor.vx, g.actor.vz) > 0.1) {
       this.clearHover()
       return
@@ -430,8 +486,10 @@ export class Input {
       this.held.clear()
       this.release()
     }
+    this.jumps.clear()
     this.coast.stop()
     this.endDrag()
+    this.selected = undefined
     this.mouseGrip = this.flick = this.game = undefined
     this.gripTime = this.gripRelease = undefined
     this.reachRestart = false
@@ -444,7 +502,7 @@ export class Input {
     document.querySelectorAll('.pressed').forEach((b) => b.classList.remove('pressed'))
   }
   face(game: Adventure) {
-    if (this.drag?.grip) return
+    if (this.drag?.grip || this.selected) return
     this.clearHover()
     this.coast.stop()
     const target = game.aim
@@ -459,9 +517,12 @@ export class Input {
     const active = (c: string) => this.held.has(c) || this.pressed.has(c) || this.fingers.has(c)
     const pair = (p: string, n: string) => Number(active(p)) - Number(active(n))
     const v = game.view
-    const grip = this.drag?.grip?.sample(this.drag.x, this.drag.y)
-    if (grip) this.drag!.sampled = true
-    const arrows = pair('ArrowRight', 'ArrowLeft'), tilt = pair('ArrowUp', 'ArrowDown')
+    if (this.selected?.sampled && !game.branch.direct) this.selected = undefined
+    const owner = this.drag ?? this.selected
+    const grip = owner?.grip?.sample(owner.x, owner.y)
+    if (owner && grip) owner.sampled = true
+    const arrows = pair('ArrowRight', 'ArrowLeft'),
+      tilt = pair('ArrowUp', 'ArrowDown')
     if (arrows || tilt || grip || this.steady || this.mouseGrip !== undefined) this.coast.stop()
     this.coast.step(STEP)
     const dx = grip || this.reel ? 0 : this.yaw + arrows * 1.83 * STEP + this.coast.yaw
@@ -535,6 +596,7 @@ export class Input {
     this.hook = undefined
     out.plant = this.pressed.has('KeyP')
     out.jump = this.jump
+    if (this.jump) out.jumpPressed = true
     out.tap = this.tap
     this.jump = this.tap = false
     this.yaw = this.pitch = 0

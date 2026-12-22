@@ -14,7 +14,7 @@ import { flowing } from '../src/game/chapter'
 import { validWaterways } from '../src/game/rootways'
 const land = new Basin()
 const tick = (g: Adventure, i: Partial<Intent> = {}) =>
-  g.tick({ route: 'solo', actor: 'cedar', intent: { ...rest(), ...i } })
+  g.tick({ route: 'solo', actor: g.actor.id, intent: { ...rest(), ...i } })
 const run = (g: Adventure, t: number, i: Partial<Intent> = {}) => {
   for (let j = 0; j < Math.round(t * 60); j++) tick(g, i)
 }
@@ -71,7 +71,7 @@ test('Cedar accelerates, brakes to a stop and anchors while the branch reaches',
   assert.equal(a.actor.extension, 0)
   assert.equal(a.actor.grip, 0)
 })
-test('One jump rises above the windfall, lands and cannot be repeated midair', () => {
+test('An aerial kick clears the windfall without another ground launch', () => {
   const g = fresh()
   g.actor = spawn({ x: fallen.a.x + 4.6, z: -REGION.log + 2.25 })
   run(g, 0.96, { move: fwd })
@@ -81,7 +81,11 @@ test('One jump rises above the windfall, lands and cannot be repeated midair', (
   assert(!g.actor.grounded)
   assert(g.actor.y - floor(g.actor.x, g.actor.z) > 0.74)
   tick(g, { jump: true, move: fwd })
-  assert.equal(g.drain().filter((e) => e.kind === 'jump').length, 1)
+  const jumps = g
+    .drain()
+    .map((e) => e.kind)
+    .filter((e) => e === 'jump' || e === 'flip')
+  assert.deepEqual(jumps, ['jump', 'flip'])
   run(g, 2, { move: fwd })
   assert(g.actor.z < -REGION.log - 1.4)
   assert.equal(g.actor.grounded, true)
@@ -165,83 +169,89 @@ test('both latch orders, no distant action, no waiting, no early planting, no ro
     assert.equal(g.story.seed, 'held')
   }
 })
-test('a continuous input walk from the title spawn, with persistent stream changes and reload during a root run', () => {
-  let g = fresh(),
-    then = 0,
-    last = { ...g.actor },
-    seen = new Set<string>()
-  for (let i = 0; i < 60 * 650; i++) {
-    const goal = g.aim
-    if (!goal) break
-    const a = g.actor
-    if (goal.id === 'peel' && distance(a, goal.pos) < 0.1) {
-      seen.add(goal.id + '-' + goal.name)
-      freeInlet(g)
-      continue
-    }
-    if (g.near) {
-      const key = g.near.action
-      seen.add(g.near.id + '-' + g.near.name)
-      tick(g, { [key]: true })
-      run(g, 1.3)
-      assert(isSnapshot(g.snapshot(), land), 'valid after ' + goal.name)
-      continue
-    }
-    const steering = lead(a, goal),
-      yaw = direction(a, steering)
-    g.view.yaw = yaw
-    tick(g, {
-      yaw,
-      move: { x: Math.sin(yaw), z: -Math.cos(yaw) },
-      jump: g.windfall && gap(a, logBody(g.log.offset)) < 1.36 && a.z > -REGION.log,
-    })
-    if (g.links.drawing === 0 && g.links.paths[0].length > 5 && !then) {
-      const snap = g.snapshot()
-      assert(isSnapshot(snap, land))
-      then = g.ticks
-      g = new Adventure(land, JSON.parse(JSON.stringify(snap)))
-      assert.deepEqual(g.snapshot(), snap)
-    }
-    if (i % 240 === 0) {
-      if (i)
-        assert(
-          distance(a, last) > 0.5,
-          'stuck heading for ' + goal.name + ' at ' + JSON.stringify([a.x, a.z, steering]),
-        )
-      last = { ...a }
-    }
-  }
-  console.log('Direct walk', ((then + g.ticks) * STEP).toFixed(2), 's,', seen.size, 'contacts')
-  assert.equal(g.done, true)
-  assert(then > 0)
-  assert.equal(seen.size, 10)
-  assert.equal(g.mask, 7)
-  assert(validWaterways(g.links, 7))
-  assert.equal(g.story.seed, 'planted')
-  assert(g.links.paths.every((p) => p.length >= 5))
-  const after = g.snapshot()
-  const reload = new Adventure(land, after)
-  run(reload, 60)
-  assert.deepEqual(reload.snapshot(), after)
-  for (let i = 0; i < 2; i++) {
-    for (let [j, id] of (['take', 'peel', 'brace', 'sow'] as const).entries()) {
-      reload.actor = spawn(sites[id])
-      tick(reload)
-      assert.equal(reload.story.weather, ['gather', 'shower', 'drain', 'still'][j])
-      // A revisit may nudge a loose stone at the landing. The weather
-      // latch must still fire once only while it settles.
-      const stage = reload.story.weather
-      // Parked debris re-enters the nearby island every sixth tick.
-      run(reload, 0.1)
-      for (let t = 0; t < 720 && reload.contacts.bodies.active.size; t++) tick(reload)
-      assert.equal(reload.contacts.bodies.active.size, 0)
-      assert.equal(reload.story.weather, stage)
-      const saved = reload.snapshot()
-      run(reload, 3)
-      assert.deepEqual(reload.snapshot(), saved)
-    }
-  }
-})
+for (const hero of ['cedar', 'redwood'] as const)
+  test(
+    hero +
+      ' · a continuous input walk from the title spawn, with persistent stream changes and reload during a root run',
+    () => {
+      let g = new Adventure(land, undefined, hero),
+        then = 0,
+        last = { ...g.actor },
+        seen = new Set<string>()
+      g.start()
+      for (let i = 0; i < 60 * 650; i++) {
+        const goal = g.aim
+        if (!goal) break
+        const a = g.actor
+        if (goal.id === 'peel' && distance(a, goal.pos) < 0.1) {
+          seen.add(goal.id + '-' + goal.name)
+          freeInlet(g)
+          continue
+        }
+        if (g.near) {
+          const key = g.near.action
+          seen.add(g.near.id + '-' + g.near.name)
+          tick(g, { [key]: true })
+          run(g, 1.3)
+          assert(isSnapshot(g.snapshot(), land), 'valid after ' + goal.name)
+          continue
+        }
+        const steering = lead(a, goal),
+          yaw = direction(a, steering)
+        g.view.yaw = yaw
+        tick(g, {
+          yaw,
+          move: { x: Math.sin(yaw), z: -Math.cos(yaw) },
+          jump: g.windfall && gap(a, logBody(g.log.offset)) < 1.36 && a.z > -REGION.log,
+        })
+        if (g.links.drawing === 0 && g.links.paths[0].length > 5 && !then) {
+          const snap = g.snapshot()
+          assert(isSnapshot(snap, land))
+          then = g.ticks
+          g = new Adventure(land, JSON.parse(JSON.stringify(snap)), hero)
+          assert.deepEqual(g.snapshot(), snap)
+        }
+        if (i % 240 === 0) {
+          if (i)
+            assert(
+              distance(a, last) > 0.5,
+              'stuck heading for ' + goal.name + ' at ' + JSON.stringify([a.x, a.z, steering]),
+            )
+          last = { ...a }
+        }
+      }
+      console.log('Direct walk', hero, ((then + g.ticks) * STEP).toFixed(2), 's,', seen.size, 'contacts')
+      assert.equal(g.done, true)
+      assert(then > 0)
+      assert.equal(seen.size, 10)
+      assert.equal(g.mask, 7)
+      assert(validWaterways(g.links, 7))
+      assert.equal(g.story.seed, 'planted')
+      assert(g.links.paths.every((p) => p.length >= 5))
+      const after = g.snapshot()
+      const reload = new Adventure(land, after, hero)
+      run(reload, 60)
+      assert.deepEqual(reload.snapshot(), after)
+      for (let i = 0; i < 2; i++) {
+        for (let [j, id] of (['take', 'peel', 'brace', 'sow'] as const).entries()) {
+          reload.actor = spawn(sites[id], 0, 0.72, hero)
+          tick(reload)
+          assert.equal(reload.story.weather, ['gather', 'shower', 'drain', 'still'][j])
+          // A revisit may nudge a loose stone at the landing. The weather
+          // latch must still fire once only while it settles.
+          const stage = reload.story.weather
+          // Parked debris re-enters the nearby island every sixth tick.
+          run(reload, 0.1)
+          for (let t = 0; t < 720 && reload.contacts.bodies.active.size; t++) tick(reload)
+          assert.equal(reload.contacts.bodies.active.size, 0)
+          assert.equal(reload.story.weather, stage)
+          const saved = reload.snapshot()
+          run(reload, 3)
+          assert.deepEqual(reload.snapshot(), saved)
+        }
+      }
+    },
+  )
 test('two-slot save recovers from corruption, never grants a false clear, validates location and catches storage errors', () => {
   const m = store(),
     s = new Saves(land, m),

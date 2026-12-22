@@ -3,7 +3,18 @@ import type { Viewport } from '../engine/view'
 import { clearArm } from '../engine/camera'
 import type { Adventure, Cue } from '../game/adventure'
 import type { Target } from '../game/grapple'
-import { chapter, channels, voices, exchanges, location, type Goal } from '../game/route'
+import {
+  chapter,
+  channels,
+  voices,
+  names,
+  companion,
+  lineFor,
+  speaker,
+  exchanges,
+  location,
+  type Goal,
+} from '../game/route'
 import { groundPoint, middle, REGION } from '../world/basin'
 import { distance, direction, wrap } from '../game/math'
 import { flowing } from '../game/chapter'
@@ -17,16 +28,16 @@ const show = (id: string, value: string) => {
   if (el(id).textContent !== value) el(id).textContent = value
 }
 const phrase = {
-  start: 'A drop lands on Cedar’s lowest branch.',
+  start: 'A drop lands on {hero}’s lowest branch.',
   grip: 'Roots settle into the soil.',
   'stone-grip': 'Roots tighten around a hard edge.',
   climb: 'Root tips find a higher grip.',
-  mantle: 'Cedar settles onto the ledge.',
+  mantle: '{hero} settles onto the ledge.',
   creak: 'The wood strains.',
   grind: 'Stone scrapes over the bank.',
   splinter: 'Wood gives way with a crack.',
   clatter: 'Two stones knock together.',
-  lift: 'Cedar takes the weight.',
+  lift: '{hero} takes the weight.',
   splash: 'Something slips into the creek.',
   tumble: 'Wood rolls to a stop.',
   'reach-out': 'Needles brush past.',
@@ -34,6 +45,8 @@ const phrase = {
   throw: 'A light load flies free.',
   miss: 'The twig brushes the air.',
   land: 'Roots touch down.',
+  jump: 'Wood flexes as you leap.',
+  flip: 'Leaves sweep forward in a somersault.',
   tug: 'A branch bends under tension.',
   rolled: 'Wood slides over the wet bank.',
   bloom: 'Water trickles along the roots.',
@@ -74,6 +87,8 @@ export class Hud {
   }
   cue(c: Cue, game: Adventure) {
     if (c === 'sow') this.plantedAt = this.now
+    const hero = names[game.actor.id],
+      friend = companion(game.actor.id)
     const line =
       c === 'sow'
         ? voices.sow
@@ -85,7 +100,7 @@ export class Hud {
               ? game.mask === 7
                 ? voices.guide
                 : game.gesture?.goal.id === 'rill1'
-                  ? 'The alder’s first green leaves. Look up, Cedar.'
+                  ? 'The alder’s first green leaves. Look up, {hero}.'
                   : 'The ash is drinking again. I can hear it.'
               : c === 'farm'
                 ? voices.farm
@@ -96,13 +111,13 @@ export class Hud {
                     : undefined
     if (line)
       this.say(
-        c === 'farm' || c === 'brace' || c === 'peel' ? 'Cedar' : 'Redwood',
-        line,
+        c === 'farm' || c === 'brace' || c === 'peel' || c === 'take' ? hero : friend,
+        lineFor(game.actor.id, line),
         c === 'sow' ? 8 : 5.1,
       )
     if (c === 'rill0' || c === 'rill1' || c === 'rill2')
       this.say(
-        'Cedar',
+        hero,
         c === 'rill0'
           ? 'I can lead the water up the bank.'
           : c === 'rill1'
@@ -114,7 +129,7 @@ export class Hud {
     else if (c === 'flow') this.caption(chapter.flow.caption)
     else if (c === 'grip' && game.contacts.substrate(game.actor, game.water, game.actor.y) === 'water')
       this.caption('Roots press into the creek bed.', 2)
-    else if (c in phrase) this.caption(phrase[c as keyof typeof phrase], 2)
+    else if (c in phrase) this.caption(lineFor(game.actor.id, phrase[c as keyof typeof phrase]), 2)
     else {
       const stage = chapter.cycle.find((s) => s.stage === c)
       if (stage) this.caption(stage.caption)
@@ -143,7 +158,7 @@ export class Hud {
     const lens = this.viewport.camera
     if (!target || target.anchor) return hide()
     const { x, y, z } = target.point
-    // A clear path for Cedar's shoulder can still hide behind bark
+    // A clear path for the player's shoulder can still hide behind bark
     // from the follow lens. Never float the leaf over the foreground.
     if (target.bough && clearArm(game, lens.position, new Vector3(x, y, z).sub(lens.position), 0.052) < 1)
       return hide()
@@ -277,7 +292,7 @@ export class Hud {
         : 'Drag the alder’s end toward the bank, or hold R and E. P plants a foothold.'
       : goal
         ? goal.hint
-        : 'The seed is safe beside Redwood. Wander anywhere along the creek.'
+        : 'The seed is safe beside the old redwood. Wander anywhere along the creek.'
     el('hint').hidden = !guide || !!near
     show('tip', shifted ? 'Drag the loose alder to the side to clear a path.' : help)
     show(
@@ -285,7 +300,7 @@ export class Hud {
       shifted && !end && !game.branch.busy
         ? 'Step closer to the log to reach it.'
         : shifted || (inlet && d <= 2)
-          ? 'Cedar braces his roots on firm ground.'
+          ? names[a.id] + ' braces on firm ground.'
           : goal
             ? d + ' m · ' + (touch ? 'Push the stick up to follow' : 'Hold W to follow')
             : 'Visit familiar places to change the weather.',
@@ -304,7 +319,7 @@ export class Hud {
     }
     const current = t - this.openedAt
     if (current > 10 && this.firstTrip && !this.seen.has('call') && !near && -a.z < 53) {
-      this.say('Redwood', voices.first)
+      this.say(companion(a.id), lineFor(a.id, voices.first))
       this.seen.add('call')
     }
     if (!game.done && !near && this.spokenUntil < t && !game.gesture) {
@@ -312,12 +327,12 @@ export class Hud {
         const id = 'story' + station
         if (this.seen.has(id) || Math.abs(-a.z - station) > 3 || (station >= 192 && !flowing(s))) continue
         if (station === 376 && s.seed !== 'held') continue
-        this.say(who, words, 5.4)
+        this.say(speaker(a.id, who), words, 5.4)
         this.seen.add(id)
       }
     }
     if (d < 17 && goal?.id === 'sow' && !this.seen.has('home')) {
-      this.say('Redwood', voices.home)
+      this.say(companion(a.id), voices.home)
       this.seen.add('home')
     }
     const approachingLog =
@@ -451,7 +466,8 @@ export class Hud {
       if (branch.direct && state !== 'unavailable') {
         // Finger ownership, the closing fork and root pose carry the
         // ordinary gesture. Explain resistance only when it persists.
-        tip = guide && caught && !touch ? (hasLift ? 'Scroll for reach · T to throw' : 'Scroll for reach') : ''
+        tip =
+          guide && caught && !touch ? (hasLift ? 'Scroll for reach · T to throw' : 'Scroll for reach') : ''
         if (state === 'stuck') {
           if (!pulling) tip = 'Stand still to brace your roots'
           else if (h.lodged && !moved)
@@ -497,7 +513,7 @@ export class Hud {
       tip = 'Nothing in reach · Aim closer'
     else if (distance(a, sites.sow) < 6 && !game.done && !near)
       tip = !flowing(s)
-        ? 'Redwood’s roots are dry'
+        ? 'The old redwood’s roots are dry'
         : game.mask !== 7
           ? 'The grove still needs water'
           : 'Find the seed at Reed Bend'

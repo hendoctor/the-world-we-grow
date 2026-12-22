@@ -1,10 +1,11 @@
+import { body } from './body'
 import { bridgeObstacles, bridgeTop } from './bridge'
 import { type Point, type XZ, clamp, mix, direction, wrap, distance, random, smooth } from './math'
 import type { Actor, Surface, View, Barrier } from './contracts'
 import { add, sub, unit, forward, dot, nearest, gap, cast, type Capsule } from './collision'
 import type { MotionSample } from './motionSample'
 import { headroom, inReach, soffit, solidDebris } from '../world/bridge'
-import { traits, bodies, radius } from './motion'
+import { bodies, radius } from './motion'
 import {
   inventory,
   type Hold,
@@ -38,7 +39,7 @@ export const purchase: Record<Footing, number> = {
 export type Anchor = { h: Hold; point: Point; normal: XZ; u: number; y: number }
 export const hand = (a: Actor): Point => ({
   x: a.x,
-  y: a.y + traits(a.growth).height * 0.413 - 0.12 * a.grip,
+  y: a.y + body(a).socket,
   z: a.z,
 })
 export const length3 = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
@@ -257,6 +258,7 @@ export class Contacts {
   // a newly placed rail can introduce contact from above. Reproject
   // only the overlap. Never turn it into a launch impulse.
   separate(a: Actor, shapes: Capsule[]) {
+    const radius = body(a).sweep
     for (let pass = 0; pass < 6; pass++) {
       let touched = false
       for (const c of shapes) {
@@ -300,7 +302,10 @@ export class Contacts {
       // There isn't room to land on a beam across the low portal. Keep
       // the sweep during a jump so descent cannot reinsert a solid inside Cedar.
       const underLintel = jam && Math.abs(p.z + REGION.dam) < 3.24 && a.y < 1.84
-      if ((!underLintel && a.y >= top - Math.max(0.03, h.r * 0.16)) || a.y + 2 < Math.min(l.y, r.y) - h.r)
+      if (
+        (!underLintel && a.y >= top - Math.max(0.03, h.r * 0.16)) ||
+        a.y + body(a).top < Math.min(l.y, r.y) - h.r
+      )
         continue
       out.push(c)
     }
@@ -531,7 +536,7 @@ export class Contacts {
   aim(a: Actor, v: View, offset: number, halfAngle = 0.7) {
     const start = hand(a),
       dir = forward(v.yaw)
-    const eye = a.y + traits(a.growth).eyes
+    const eye = a.y + body(a).eyes
     const under = a.y < 0.25 && headroom(a)
     const options: { score: number; t: Anchor }[] = []
     // Aim from the actor's view axis, never from the chase-camera boom.

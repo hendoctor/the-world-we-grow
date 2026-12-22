@@ -11,7 +11,7 @@ import {
   type Site,
 } from './chapter'
 import { chapter, visits, nearestGoal, channels, lead, home as planting, type Goal, type Verb } from './route'
-import { STEP, type Surface, type View, type Command } from './contracts'
+import { STEP, type Hero, type Surface, type View, type Command } from './contracts'
 import { distance, direction, clamp, type XZ, type Point } from './math'
 import { spawn, stillLog, move, safe, travel, touchingLog, type Windfall, type Footfall } from './motion'
 import { feet, sampleMotion, type MotionSample } from './motionSample'
@@ -23,7 +23,20 @@ import { Contacts } from './contacts'
 import { Traverse, liftLimit, rootForDrag, type MovementSound } from './traversal'
 import { type Change, type Disturbance } from './dynamics'
 
-export type Cue = Disturbance | MovementSound | Effect | Footfall | Verb | 'intro-done' | 'bloom' | 'throw'
+import { footprint, type Footprint } from './steps'
+
+export type Cue =
+  | 'surprise'
+  | 'water-in'
+  | 'water-out'
+  | Disturbance
+  | MovementSound
+  | Effect
+  | Footfall
+  | Verb
+  | 'intro-done'
+  | 'bloom'
+  | 'throw'
 export interface Snapshot {
   chapter: Save
   mask: number
@@ -36,7 +49,7 @@ export interface Snapshot {
   anchor?: XZ
   wildlife?: import('../wildlife/familiarity').Memory[]
 }
-export type Feedback = { kind: Cue; at: number }
+export type Feedback = { kind: Cue; at: number; foot?: Footprint }
 export class Adventure {
   story = initial
   mask = 0
@@ -66,7 +79,9 @@ export class Adventure {
   constructor(
     readonly land: Surface,
     saved?: Snapshot,
+    hero: Hero = 'cedar',
   ) {
+    this.actor.id = hero
     this.contacts = new Contacts(land, saved?.changes)
     this.creek = new CreekRoute(saved?.anchor)
     if (saved?.chapter.peel) this.contacts.bodies.restoreOpenReach()
@@ -83,6 +98,7 @@ export class Adventure {
             : flowing(saved.chapter)
               ? 0.56
               : 0.5,
+        hero,
       )
       this.view = { ...saved.view }
       this.mask = saved.mask
@@ -99,7 +115,10 @@ export class Adventure {
     this.contacts.bodies.sampleBridge(this.actor)
   }
   cue(kind: Cue) {
-    this.cues.push({ kind, at: this.ticks })
+    const event: Feedback = { kind, at: this.ticks }
+    if (kind === 'step' || kind === 'land' || kind === 'water-in' || kind === 'water-out')
+      event.foot = footprint(this, kind === 'step')
+    this.cues.push(event)
   }
   drain() {
     return this.cues.splice(0)
@@ -118,11 +137,13 @@ export class Adventure {
       ? distance(g.pos, this.actor) < g.range
         ? g
         : undefined
-      : nearestGoal(this.story, this.mask, this.actor)
+      : nearestGoal(this.story, this.mask, this.actor, true, this.actor.id)
     return goal?.id === 'peel' ? undefined : goal
   }
   get aim() {
-    return endpoints[this.links.drawing] ?? nearestGoal(this.story, this.mask, this.actor, false)
+    return (
+      endpoints[this.links.drawing] ?? nearestGoal(this.story, this.mask, this.actor, false, this.actor.id)
+    )
   }
   // Keep the optional guide and compass on the same walkable lane. A
   // displaced beam may leave the opening to either side of the centre.
@@ -191,7 +212,7 @@ export class Adventure {
     }
     if (!safe(this.land, start, this.log.offset)) start = START
     this.contacts.bodies.trail.clear()
-    this.actor = spawn(start, this.view.yaw, a.growth)
+    this.actor = spawn(start, this.view.yaw, a.growth, a.id)
     this.motion = sampleMotion(this.ticks, feet(this.actor), this.actor)
     this.consumeMotion = worldMotion(this)
     this.contacts.bodies.sampleBridge(this.actor, true)
@@ -207,7 +228,7 @@ export class Adventure {
     this.revision++
   }
   private send(command: StoryCommand) {
-    const result = step(chapter, this.story, command)
+    const result = step(chapter, this.story, command, this.actor.id)
     if (this.story !== result.state) {
       this.story = result.state
       this.revision++
@@ -215,7 +236,7 @@ export class Adventure {
     }
   }
   start() {
-    this.send({ kind: 'start', actor: 'cedar' })
+    this.send({ kind: 'start', actor: this.actor.id })
   }
   private markVisits(silent = false) {
     if (silent) this.inside.clear()
@@ -224,7 +245,7 @@ export class Adventure {
       if (d > 13) this.inside.delete(site)
       if (d < 9 && !this.inside.has(site)) {
         this.inside.add(site)
-        if (!silent) this.send({ kind: 'enter', site, actor: 'cedar' })
+        if (!silent) this.send({ kind: 'enter', site, actor: this.actor.id })
       }
     }
   }
@@ -244,7 +265,7 @@ export class Adventure {
       this.cue(g.id)
     } else {
       const action = g.id as Tap
-      this.send({ kind: 'tap', actor: 'cedar', action, site: chapter.actions[action].site })
+      this.send({ kind: 'tap', actor: this.actor.id, action, site: chapter.actions[action].site })
     }
     this.gesture = { goal: g, left: 1.31 }
     this.actor.yaw = direction(this.actor, g.pos)
@@ -254,9 +275,15 @@ export class Adventure {
   }
   tick(command: Command) {
     if (command.route !== 'solo' || command.actor !== this.actor.id)
-      throw new Error('Only local Cedar commands can enter this game.')
+      throw new Error('Only commands for the local player can enter this game.')
     if (!this.story.started) return
-    const input = command.intent
+    const requested = command.intent
+    // A live pointer owns the windfall. Jump may still lift a movable
+    // anchor or mantle a fixed one, but must never drop a direct grip.
+    const input =
+      this.branch.direct && !this.branch.target?.anchor && requested.jump
+        ? { ...requested, jump: false }
+        : requested
     const previous = feet(this.actor)
     this.ticks++
     this.markVisits()
@@ -277,10 +304,17 @@ export class Adventure {
     const dynamics = this.contacts.bodies
     const dirty = dynamics.revision
     const prop = this.branch.target?.anchor?.h
-    if (input.toss !== undefined && !input.cancelReach && !input.grip?.start &&
-        prop?.mass && prop.mass <= liftLimit(this.actor) && this.branch.caught &&
-        dynamics.throwPiece(prop, this.view.yaw, input.toss)) {
+    if (
+      input.toss !== undefined &&
+      !input.cancelReach &&
+      !input.grip?.start &&
+      prop?.mass &&
+      prop.mass <= liftLimit(this.actor) &&
+      this.branch.caught &&
+      dynamics.throwPiece(prop, this.view.yaw, input.toss)
+    ) {
       this.branch.cancel()
+      this.actor.throwTime = 0.33
       this.cue('throw')
     }
     this.branch.step(this, input, newReach || input.hook !== undefined)
@@ -308,7 +342,8 @@ export class Adventure {
     this.onMotion?.(this.motion)
     const t = this.branch.target?.anchor
     dynamics.tick(this.actor, flowing(this.story), t?.h.id)
-    if (this.creek.cleared(this)) this.send({ kind: 'tap', actor: 'cedar', action: 'peel', site: 'pipe' })
+    if (this.creek.cleared(this))
+      this.send({ kind: 'tap', actor: this.actor.id, action: 'peel', site: 'pipe' })
     if (t && t.h.mass && this.branch.target)
       this.branch.end = this.branch.target.point = this.contacts.refresh(t)
     if (dynamics.revision !== dirty) this.revision++
@@ -337,6 +372,7 @@ export class Adventure {
     if (before !== this.log.offset && this.log.speed === 0) this.revision++
     for (const e of effects) {
       this.cue(e)
+      if (e === 'land' && landingSpeed > 9.15) this.cue('surprise')
       if (
         e === 'grip' &&
         ['boards', 'timber', 'stone'].includes(this.contacts.substrate(this.actor, this.water, this.actor.y))

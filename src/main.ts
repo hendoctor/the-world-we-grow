@@ -1,11 +1,12 @@
 import './style.css'
+import { Characters } from './interface/characters'
 import { FrameBudget } from './engine/frameBudget'
 import { QUALITY } from './engine/lighting'
 import { Viewport } from './engine/view'
 import { Soundscape } from './engine/sound'
 import { Adventure } from './game/adventure'
 import { STEP } from './game/contracts'
-import { intro, location } from './game/route'
+import { intro, location, names } from './game/route'
 import { clamp } from './game/math'
 import { Saves, browserStore } from './game/storage'
 import { el, Input, type Screens } from './interface/input'
@@ -59,6 +60,11 @@ async function main() {
     () => Math.atan(1 / view.camera.projectionMatrix.elements[0]),
     (x, y, touch) => pickGrip(g, view.camera, canvas.getBoundingClientRect(), x, y, touch),
   )
+  const characters = new Characters((id) => {
+    g.actor.id = id
+    if (loaded) characters.label(!!resume)
+    dirty = true
+  })
   website.addEventListener('close', () => {
     // Time spent reading the website is not a slow frame or game time.
     stamp = performance.now()
@@ -160,27 +166,33 @@ async function main() {
   function begin(fresh = false, bypass = false) {
     if (!loaded) return
     void enableSound()
+    characters.enter()
     if (resume && !fresh) {
-      g = new Adventure(view.basin, resume)
+      g = new Adventure(view.basin, resume, characters.hero)
       view.setGame(g)
       view.wildlife.remember(resume.wildlife)
       set('game')
       hud.begin(time, false)
     } else {
       if (fresh) {
-        g = new Adventure(view.basin)
+        g = new Adventure(view.basin, undefined, characters.hero)
         view.setGame(g)
         lastSave = -1
         lastRevision = -1
       }
       opening = time
-      el('narration').textContent = intro[0]
+      el('narration').textContent = storyLine(0)
       set('story')
       if (bypass) skip()
     }
     stamp = performance.now()
     remainder = 0
     updateCameraLabel()
+  }
+  function storyLine(i: number) {
+    return i === 2
+      ? 'I’m ' + names[g.actor.id] + '. The rain is back, but my family’s roots are still dry.'
+      : intro[i]
   }
   function updateCameraLabel() {
     el('camera').setAttribute('aria-label', g.view.first ? 'Third person' : 'First person')
@@ -217,6 +229,9 @@ async function main() {
     set('pause')
     sound.pause()
     const title = before === 'title'
+    const swap = g.actor.grounded && !g.gesture
+    el<HTMLSelectElement>('character').disabled = !swap
+    el('character-label').textContent = swap ? 'Character' : 'Character · change on landing'
     el('rest-goal').hidden = title
     el('resume').textContent = title ? 'Back' : 'Resume'
     el('rest-place').textContent = location(g.actor)
@@ -224,7 +239,7 @@ async function main() {
       g.aim?.hint ?? 'The water is back. The first seed is safe. Walk wherever you like.'
     el('tidy').textContent = 'Restore scenery'
     el('tidy').hidden = !g.contacts.bodies.changed.size && !g.log.offset
-    el('return').textContent = g.done ? 'Return to Redwood' : 'Return to trail'
+    el('return').textContent = g.done ? 'Return to the grove' : 'Return to trail'
     el('recovery').hidden = title || before === 'story'
     el('save-status').textContent = saves.failed
       ? 'Progress lasts only until this tab closes.'
@@ -237,7 +252,10 @@ async function main() {
   function unpause() {
     if (!el('confirm').hidden) {
       confirm(false)
-      el('restart').focus()
+      if (before === 'title') {
+        set('title')
+        el('new-walk').focus()
+      } else el('restart').focus()
       return
     }
     set(before)
@@ -295,6 +313,10 @@ async function main() {
   }
   const acts: Record<string, () => void> = {
     begin: () => begin(),
+    'new-walk': () => {
+      pause()
+      confirm(true)
+    },
     skip,
     menu: pause,
     options: pause,
@@ -323,10 +345,7 @@ async function main() {
       unpause()
     },
     restart: () => confirm(true),
-    keep: () => {
-      confirm(false)
-      el('restart').focus()
-    },
+    keep: unpause,
     reset: () => begin(true),
   }
   for (let [id, fn] of Object.entries(acts))
@@ -395,20 +414,21 @@ async function main() {
     if (screen === 'story') {
       const line = Math.floor((time - opening) / 3)
       if (line >= intro.length) skip()
-      else if (el('narration').textContent !== intro[line]) el('narration').textContent = intro[line]
+      else if (el('narration').textContent !== storyLine(line)) el('narration').textContent = storyLine(line)
     }
     if (screen === 'game') {
       // A late frame must not retroactively apply a fresh input for most
       // of a second. Bound catch-up and keep the 60 Hz solver step.
       remainder += Math.min(8 * STEP, elapsed)
       while (remainder >= STEP - 1e-9) {
-        g.tick({ route: 'solo', actor: 'cedar', intent: input.sample(g) })
+        g.tick({ route: 'solo', actor: g.actor.id, intent: input.sample(g) })
         view.cedar.roots.step(g)
         view.wildlife.listen(g, STEP)
         remainder -= STEP
       }
-      for (const { kind } of g.drain()) {
-        sound.cue(kind, g.water && g.actor.y < 0.05)
+      for (const event of g.drain()) {
+        const { kind } = event
+        sound.cue(event, g)
         if (prefs.haptics && prefs.touchMode && (kind === 'grip' || kind === 'catch')) {
           try {
             navigator.vibrate?.(kind === 'grip' ? 14 : 9)
@@ -428,6 +448,7 @@ async function main() {
       if (budget.sample(elapsed * 1000, idle)) selectDetail()
     }
     view.render(time, dt, title, prefs.steady)
+    if (screen === 'title') characters.draw(time, prefs.steady, view.lightOnly)
     if (screen === 'pause') reportDisplay()
     dirty = false
     if (screen === 'game') {
@@ -437,7 +458,7 @@ async function main() {
     if (!loaded) {
       view.prepareTrail()
       el('boot').hidden = true
-      el('begin').textContent = resume ? 'Continue' : 'Begin'
+      characters.label(!!resume)
       el('begin').hidden = false
       loaded = true
     }

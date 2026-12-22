@@ -20,7 +20,7 @@ import { cases, checkpoint, land } from './holds.mjs'
 const near = (a, b, tolerance = 1e-7) => assert(Math.abs(a - b) < tolerance, a + ' != ' + b)
 const pace = (a) => Math.hypot(a.vx, a.vz)
 const next = (g, input = {}) =>
-  g.tick({ route: 'solo', actor: 'cedar', intent: { ...rest(), yaw: g.view.yaw, ...input } })
+  g.tick({ route: 'solo', actor: g.actor.id, intent: { ...rest(), yaw: g.view.yaw, ...input } })
 const north = { x: 0, z: -1 }
 const east = { x: 1, z: 0 }
 const flat = () => 1
@@ -65,7 +65,7 @@ test('jog and sprint turn immediately, keep analog range and brake on release', 
   }
 })
 
-test('air steering is bounded, the last tick can buffer a jump and coyote expires at a ledge', () => {
+test('air steering is bounded, a fresh late press flips once and coyote expires at a ledge', () => {
   const { a, tick, effects } = track()
   tick({ move: north, sprint: true }, 12)
   tick({ move: north, sprint: true, jump: true })
@@ -78,8 +78,8 @@ test('air steering is bounded, the last tick can buffer a jump and coyote expire
   tick({ jump: true })
   tick({}, 65)
   assert.deepEqual(
-    effects.filter((e) => e === 'jump' || e === 'land'),
-    ['jump', 'land', 'jump', 'land'],
+    effects.filter((e) => e === 'jump' || e === 'flip' || e === 'land'),
+    ['jump', 'flip', 'land'],
   )
   for (const delay of [3, 9]) {
     const s = track((x) => (x < 0.5 ? 2 : 0))
@@ -246,79 +246,84 @@ test('deck rail, underpass shoulder and closed spandrel resist repeated sprint p
   }
 })
 
-test('off-centre walks, sprints and jumps across both bridge levels keep both lenses clear', () => {
-  const g = new Adventure(land)
-  g.start()
-  g.contacts.bodies.restoreOpenReach()
-  let samples = 0,
-    routes = 0,
-    impacts = 0,
-    worstFrame = 0,
-    worstStep = 0
-  for (const deck of [false, true])
-    for (const sprint of [false, true])
-      for (const sign of [1, -1]) {
-        for (const lane of deck ? [-0.94, -0.55, 0, 0.55, 0.94] : [-0.46, -0.22, 0, 0.22, 0.46])
-          for (const jumping of [true, false]) {
-            const dir = deck ? { x: sign, z: 0 } : { x: 0, z: sign }
-            const yaw = Math.atan2(dir.x, -dir.z)
-            const cams = []
-            for (const aspect of [16 / 9, 390 / 844])
-              for (const first of [false, true]) {
-                const camera = new PerspectiveCamera(56, aspect, 0.065, 945),
-                  rig = new Rig(camera)
-                rig.cut()
-                cams.push({ camera, rig, first, prev: null })
+for (const hero of ['cedar', 'redwood'])
+  test(
+    hero + ' · off-centre walks, sprints and jumps across both bridge levels keep both lenses clear',
+    () => {
+      const g = new Adventure(land)
+      g.start()
+      g.contacts.bodies.restoreOpenReach()
+      let samples = 0,
+        routes = 0,
+        impacts = 0,
+        worstFrame = 0,
+        worstStep = 0
+      for (const deck of [false, true])
+        for (const sprint of [false, true])
+          for (const sign of [1, -1]) {
+            for (const lane of deck ? [-0.94, -0.55, 0, 0.55, 0.94] : [-0.46, -0.22, 0, 0.22, 0.46])
+              for (const jumping of [true, false]) {
+                const dir = deck ? { x: sign, z: 0 } : { x: 0, z: sign }
+                const yaw = Math.atan2(dir.x, -dir.z)
+                const cams = []
+                for (const aspect of [16 / 9, 390 / 844])
+                  for (const first of [false, true]) {
+                    const camera = new PerspectiveCamera(56, aspect, 0.065, 945),
+                      rig = new Rig(camera)
+                    rig.cut()
+                    cams.push({ camera, rig, first, prev: null })
+                  }
+                g.actor = spawn(
+                  deck ? { x: roadway - 6.55 * sign, z: cz + lane } : { x: roadway + lane, z: cz - 4 * sign },
+                  yaw,
+                  0.72,
+                  hero,
+                )
+                g.view = { yaw, pitch: -0.16, first: false }
+                const a = g.actor
+                const project = () => (deck ? a.x - roadway : a.z - cz) * sign
+                const end = deck ? 6.35 : 3.88
+                let landed = 0,
+                  jumped = false
+                for (let i = 0; i < 330 && project() <= end; i++) {
+                  const jump = jumping && !jumped && project() >= -1.2
+                  next(g, { sprint, move: dir, jump })
+                  jumped ||= jump
+                  if (g.motion.landed) {
+                    landed++
+                    impacts++
+                  }
+                  if (!jumping) assert(a.grounded)
+                  if (deck && Math.abs(a.x - roadway) < 4.4) assert(a.y >= bridgeDeck - 1e-6)
+                  if (!deck) assert(a.y + trunkHeight <= soffit(a.x, a.z, radius) + 1e-5)
+                  const v = g.motion.velocity
+                  worstStep = Math.max(worstStep, Math.hypot(v.x, v.z) * STEP)
+                  for (const c of cams) {
+                    g.view.first = c.first
+                    c.rig.update(g, STEP, i * STEP, false, false)
+                    const p = c.camera.position
+                    if (c.prev) worstFrame = Math.max(worstFrame, p.distanceTo(c.prev))
+                    if (!deck && Math.abs(p.z - cz) < 2.37)
+                      assert(Math.hypot(p.x - roadway, Math.max(0, p.y - 0.032)) < 1.93)
+                    if (deck && Math.abs(p.z - cz) < 2.13 && Math.abs(p.x - roadway) < 4.44)
+                      assert(p.y > bridgeDeck + 0.17)
+                    assert(p.y >= g.contacts.ground(p.x, p.z) + 0.26)
+                    const facing = c.camera.getWorldDirection(new Vector3())
+                    near(facing.x * Math.cos(yaw) + facing.z * Math.sin(yaw), 0)
+                    c.prev = p.clone()
+                    samples++
+                  }
+                }
+                assert(project() > end)
+                assert.equal(landed, +jumping)
+                routes++
               }
-            g.actor = spawn(
-              deck ? { x: roadway - 6.55 * sign, z: cz + lane } : { x: roadway + lane, z: cz - 4 * sign },
-              yaw,
-              0.72,
-            )
-            g.view = { yaw, pitch: -0.16, first: false }
-            const a = g.actor
-            const project = () => (deck ? a.x - roadway : a.z - cz) * sign
-            const end = deck ? 6.35 : 3.88
-            let landed = 0,
-              jumped = false
-            for (let i = 0; i < 330 && project() <= end; i++) {
-              const jump = jumping && !jumped && project() >= -1.2
-              next(g, { sprint, move: dir, jump })
-              jumped ||= jump
-              if (g.motion.landed) {
-                landed++
-                impacts++
-              }
-              if (!jumping) assert(a.grounded)
-              if (deck && Math.abs(a.x - roadway) < 4.4) assert(a.y >= bridgeDeck - 1e-6)
-              if (!deck) assert(a.y + trunkHeight <= soffit(a.x, a.z, radius) + 1e-5)
-              const v = g.motion.velocity
-              worstStep = Math.max(worstStep, Math.hypot(v.x, v.z) * STEP)
-              for (const c of cams) {
-                g.view.first = c.first
-                c.rig.update(g, STEP, i * STEP, false, false)
-                const p = c.camera.position
-                if (c.prev) worstFrame = Math.max(worstFrame, p.distanceTo(c.prev))
-                if (!deck && Math.abs(p.z - cz) < 2.37)
-                  assert(Math.hypot(p.x - roadway, Math.max(0, p.y - 0.032)) < 1.93)
-                if (deck && Math.abs(p.z - cz) < 2.13 && Math.abs(p.x - roadway) < 4.44)
-                  assert(p.y > bridgeDeck + 0.17)
-                assert(p.y >= g.contacts.ground(p.x, p.z) + 0.26)
-                const facing = c.camera.getWorldDirection(new Vector3())
-                near(facing.x * Math.cos(yaw) + facing.z * Math.sin(yaw), 0)
-                c.prev = p.clone()
-                samples++
-              }
-            }
-            assert(project() > end)
-            assert.equal(landed, +jumping)
-            routes++
           }
-      }
-  console.log('Bridge', JSON.stringify({ routes, samples, impacts, worstFrame, worstStep }))
-  assert.equal(routes, 80)
-  assert(worstStep < 0.13 && worstFrame < 0.24)
-})
+      console.log('Bridge', JSON.stringify({ hero, routes, samples, impacts, worstFrame, worstStep }))
+      assert.equal(routes, 80)
+      assert(worstStep < 0.13 && worstFrame < 0.24)
+    },
+  )
 
 test('an elevated bridge save restores on the deck and preserves a validated ground fallback', () => {
   const g = new Adventure(land)
@@ -371,42 +376,43 @@ test('view yaw stays on the input tick, idle settles and the low motion preset h
   }
 })
 
-test('the mature crown clears the arch during sprints and low jumps', () => {
-  const m = new MeshBasicMaterial()
-  const cedar = new Cedar({ plain: m, bark: m, leaf: m, glow: m, stone: m })
-  const g = new Adventure(land)
-  g.start()
-  g.contacts.bodies.restoreOpenReach()
-  const q = new Vector3()
-  let count = 0,
-    worst = 0
-  for (const lane of [-0.45, 0, 0.45])
-    for (const sign of [-1, 1])
-      for (const jump of [false, true]) {
-        g.actor = spawn({ x: roadway + lane, z: cz + 4 * sign }, sign > 0 ? 0 : Math.PI, 0.72)
-        g.view.yaw = g.actor.yaw
-        let jumped = false
-        for (let i = 0; i < 132 && (g.actor.z - cz) * sign > -3.9; i++) {
-          const press = jump && !jumped && (g.actor.z - cz) * sign < 0.95
-          next(g, { move: { x: 0, z: -sign }, sprint: true, jump: press })
-          jumped ||= press
-          cedar.roots.step(g)
-          cedar.update(g, i / 60, STEP, false)
-          cedar.trunk.updateMatrixWorld()
-          for (const node of cedar.trunk.children) {
-            const pos = node.geometry.attributes.position
-            for (let j = 0; j < pos.count; j++) {
-              q.fromBufferAttribute(pos, j).applyMatrix4(node.matrixWorld)
-              if (Math.abs(q.z - cz) > 2.21) continue
-              count++
-              worst = Math.max(worst, Math.hypot(q.x - roadway, Math.max(0, q.y - 0.032)))
+for (const hero of ['cedar', 'redwood'])
+  test(hero + ' · the mature crown clears the arch during sprints and low jumps', () => {
+    const m = new MeshBasicMaterial()
+    const cedar = new Cedar({ plain: m, bark: m, leaf: m, glow: m, stone: m })
+    const g = new Adventure(land)
+    g.start()
+    g.contacts.bodies.restoreOpenReach()
+    const q = new Vector3()
+    let count = 0,
+      worst = 0
+    for (const lane of [-0.45, 0, 0.45])
+      for (const sign of [-1, 1])
+        for (const jump of [false, true]) {
+          g.actor = spawn({ x: roadway + lane, z: cz + 4 * sign }, sign > 0 ? 0 : Math.PI, 0.72, hero)
+          g.view.yaw = g.actor.yaw
+          let jumped = false
+          for (let i = 0; i < 132 && (g.actor.z - cz) * sign > -3.9; i++) {
+            const press = jump && !jumped && (g.actor.z - cz) * sign < 0.95
+            next(g, { move: { x: 0, z: -sign }, sprint: true, jump: press })
+            jumped ||= press
+            cedar.roots.step(g)
+            cedar.update(g, i / 60, STEP, false)
+            cedar.trunk.updateMatrixWorld()
+            for (const node of cedar.trunk.children) {
+              const pos = node.geometry.attributes.position
+              for (let j = 0; j < pos.count; j++) {
+                q.fromBufferAttribute(pos, j).applyMatrix4(node.matrixWorld)
+                if (Math.abs(q.z - cz) > 2.21) continue
+                count++
+                worst = Math.max(worst, Math.hypot(q.x - roadway, Math.max(0, q.y - 0.032)))
+              }
             }
           }
+          assert((g.actor.z - cz) * sign <= -3.9)
         }
-        assert((g.actor.z - cz) * sign <= -3.9)
-      }
-  console.log('Crown', JSON.stringify({ count, worst }))
-  assert(count > 4e6 && worst < 2.1)
-  cedar.group.traverse((n) => n.geometry?.dispose())
-  m.dispose()
-})
+    console.log('Crown', JSON.stringify({ hero, count, worst }))
+    assert(count > 4e6 && worst < 2.1)
+    cedar.group.traverse((n) => n.geometry?.dispose())
+    m.dispose()
+  })

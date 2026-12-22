@@ -51,53 +51,80 @@ function reload(g) {
   assert(new Saves(land, store).write(g.snapshot()))
   const saved = new Saves(land, store).read()
   assert(saved)
-  return new Adventure(land, saved)
+  return new Adventure(land, saved, g.actor.id)
 }
 
-test('the chase lens, portrait and landscape grabs all move the alder and save the opened lane', () => {
-  for (const [w, h, dx, dy] of [
-    [1080, 650, 166, 92],
-    [390, 844, 134, 106],
-    [844, 390, 112, 62],
-  ]) {
-    const g = bank(),
-      d = g.contacts.bodies,
-      r = d.reach
-    const obj = plan.byId.get(timber),
-      p = d.point(obj, 0.8)
-    const view = { ...g.view },
-      actor = { ...g.actor }
-    const hold = screen(g, w, h).select(timber, 0.8)
-    const before = r.field.flux
-    assert.equal(r.passage, undefined)
-    drag(g, hold, dx, dy)
-    assert(g.branch.caught && g.branch.direct && !g.branch.toggled)
-    assert.equal(g.traverse.mode, 'drag')
-    assert(g.actor.grip > 0.95)
-    assert(distance(actor, g.actor) < 0.001)
-    assert.deepEqual(g.view, view)
-    assert(d.point(obj, 0.8).x > p.x + 0.5)
-    assert(d.point(obj, 0.8).z > p.z + 0.4)
-    assert.equal(g.drain().filter((c) => c.kind === 'catch').length, 1)
-    tick(g)
-    assert(!g.branch.target && !g.branch.direct && !g.branch.toggled)
-    assert.equal(g.traverse.mode, 'idle')
-    tick(g, {}, 580)
-    assert(distance(actor, g.actor) < 0.02, 'a released log must not tow Cedar down the bank')
-    assert(g.story.peel)
-    assert(r.field.flux > before + 0.3)
-    assert.notEqual(r.passage, undefined)
-    assert(d.changed.has(timber) && d.changed.has(binding))
-    const restored = reload(g)
-    assert.equal(restored.branch.busy, false)
-    assert.equal(restored.actor.grip, 0)
-    assert.deepEqual(restored.snapshot().changes, g.snapshot().changes)
-    assert.notEqual(restored.contacts.bodies.reach.passage, undefined)
-    assert(restored.story.peel)
-    restored.contacts.bodies.dispose()
-    d.dispose()
-  }
-})
+for (const hero of ['cedar', 'redwood'])
+  test(
+    hero + ' · the chase lens, portrait and landscape grabs all move the alder and save the opened lane',
+    () => {
+      for (const [w, h, dx, dy] of [
+        [1080, 650, 166, 92],
+        [390, 844, 134, 106],
+        [844, 390, 112, 62],
+      ]) {
+        const g = bank(),
+          d = g.contacts.bodies,
+          r = d.reach
+        g.actor.id = hero
+        const obj = plan.byId.get(timber),
+          p = d.point(obj, 0.8)
+        const view = { ...g.view },
+          actor = { ...g.actor }
+        const hold = screen(g, w, h).select(timber, 0.8)
+        const before = r.field.flux
+        assert.equal(r.passage, undefined)
+        drag(g, hold, dx, dy)
+        assert(g.branch.caught && g.branch.direct && !g.branch.toggled)
+        assert.equal(g.traverse.mode, 'drag')
+        assert(g.actor.grip > 0.95)
+        assert(distance(actor, g.actor) < 0.001)
+        assert.deepEqual(g.view, view)
+        assert(d.point(obj, 0.8).x > p.x + 0.5)
+        assert(d.point(obj, 0.8).z > p.z + 0.4)
+        assert.equal(g.drain().filter((c) => c.kind === 'catch').length, 1)
+        tick(g)
+        assert(!g.branch.target && !g.branch.direct && !g.branch.toggled)
+        assert.equal(g.traverse.mode, 'idle')
+        tick(g, {}, 580)
+        assert(distance(actor, g.actor) < 0.02, 'a released log must not tow the player down the bank')
+        assert(g.story.peel)
+        assert(r.field.flux > before + 0.3)
+        assert.notEqual(r.passage, undefined)
+        assert(d.changed.has(timber) && d.changed.has(binding))
+        const restored = reload(g)
+        assert.equal(restored.actor.id, hero)
+        assert.equal(restored.branch.busy, false)
+        assert.equal(restored.actor.grip, 0)
+        assert.deepEqual(restored.snapshot().changes, g.snapshot().changes)
+        assert.notEqual(restored.contacts.bodies.reach.passage, undefined)
+        assert(restored.story.peel)
+        restored.contacts.bodies.dispose()
+        d.dispose()
+      }
+    },
+  )
+
+for (const hero of ['cedar', 'redwood'])
+  test(hero + ' · the alder stays clear after nearby portrait pulls at the end of the log', () => {
+    for (const u of [0.8, 0.91])
+      for (const angle of [-0.28, -0.13, 0, 0.13, 0.28]) {
+        const g = bank()
+        g.actor.id = hero
+        const hold = screen(g, 390, 844).select(timber, u)
+        const c = Math.cos(angle),
+          s = Math.sin(angle)
+        drag(g, hold, Math.round(134 * c - 106 * s), Math.round(134 * s + 106 * c))
+        tick(g)
+        tick(g, {}, 580)
+        assert(g.story.peel)
+        assert.notEqual(g.contacts.bodies.reach.passage, undefined, `u=${u} angle=${angle}`)
+        const saved = reload(g)
+        assert.notEqual(saved.contacts.bodies.reach.passage, undefined)
+        saved.contacts.bodies.dispose()
+        g.contacts.bodies.dispose()
+      }
+  })
 
 test('the optional guide lines up with a narrow off-centre lane after a drag and reload', () => {
   const orchard = walkAt({ ...sites.brace, yaw: 0, pitch: -0.15, first: false })
@@ -192,42 +219,44 @@ test('a firm bank, an end grip and a rooted cone each change the pull without a 
   }
 })
 
-test('willow and shale lift and drop independently, with only a local change to current', () => {
-  for (const [id, dx, dy] of [
-    [binding, 60, -82],
-    [shale, -74, -84],
-  ]) {
-    const g = bank(),
-      d = g.contacts.bodies,
-      field = d.reach.field
-    const h = plan.byId.get(id),
-      p = d.point(h)
-    const before = field.current(p.x, p.z).z,
-      flux = field.flux
-    const hold = screen(g).select(id)
-    drag(g, hold, dx, dy)
-    assert.equal(g.actor.grip, 0)
-    assert.equal(g.traverse.mode, 'lift')
-    assert(d.point(h).y > p.y + 0.8)
-    assert.equal(d.changed.has(timber), false)
-    assert.equal(g.story.peel, false)
-    assert(Math.abs(field.flux - flux) < 0.02)
-    if (id === shale) assert(field.current(p.x, p.z).z < before - 0.12)
-    const lifted = reload(g)
-    assert(!lifted.branch.busy)
-    assert(lifted.contacts.bodies.changed.has(id))
-    lifted.contacts.bodies.dispose()
-    tick(g, {}, 580)
-    assert(d.point(h).y < p.y + 0.4)
-    assert(distance(d.point(h), p) > 0.4)
-    assert(!g.story.peel && !d.changed.has(timber))
-    assert.equal(d.reach.passage, undefined)
-    const restored = reload(g)
-    assert.deepEqual(restored.snapshot().changes, g.snapshot().changes)
-    d.dispose()
-    restored.contacts.bodies.dispose()
-  }
-})
+for (const hero of ['cedar', 'redwood'])
+  test(hero + ' · willow and shale lift and drop independently, with only a local change to current', () => {
+    for (const [id, dx, dy] of [
+      [binding, 60, -82],
+      [shale, -74, -84],
+    ]) {
+      const g = bank(),
+        d = g.contacts.bodies,
+        field = d.reach.field
+      g.actor.id = hero
+      const h = plan.byId.get(id),
+        p = d.point(h)
+      const before = field.current(p.x, p.z).z,
+        flux = field.flux
+      const hold = screen(g).select(id)
+      drag(g, hold, dx, dy)
+      assert.equal(g.actor.grip, 0)
+      assert.equal(g.traverse.mode, 'lift')
+      assert(d.point(h).y > p.y + 0.8)
+      assert.equal(d.changed.has(timber), false)
+      assert.equal(g.story.peel, false)
+      assert(Math.abs(field.flux - flux) < 0.02)
+      if (id === shale) assert(field.current(p.x, p.z).z < before - 0.12)
+      const lifted = reload(g)
+      assert(!lifted.branch.busy)
+      assert(lifted.contacts.bodies.changed.has(id))
+      lifted.contacts.bodies.dispose()
+      tick(g, {}, 580)
+      assert(d.point(h).y < p.y + 0.4)
+      assert(distance(d.point(h), p) > 0.4)
+      assert(!g.story.peel && !d.changed.has(timber))
+      assert.equal(d.reach.passage, undefined)
+      const restored = reload(g)
+      assert.deepEqual(restored.snapshot().changes, g.snapshot().changes)
+      d.dispose()
+      restored.contacts.bodies.dispose()
+    }
+  })
 
 test('a second press catches a falling stick or stone without requiring another drag', () => {
   for (const id of [binding, shale]) {
@@ -310,36 +339,38 @@ test('the first windfall slides both ways, saves its track position and sweeps t
 })
 
 test('reel and lateral drag share one physical attachment, release clears depth and a throw is bounded', () => {
-  const g = bank(), d = g.contacts.bodies, h = plan.byId.get(binding)
+  const g = bank(),
+    d = g.contacts.bodies,
+    h = plan.byId.get(binding)
   const hold = screen(g).select(binding)
   drag(g, hold, 0, -90)
   const before = d.point(h)
-  const view = {...g.view}
-  tick(g, {...hold(0,-90), reel:-1.6})
-  for (let n=0; n<60; n++) tick(g,hold(0,-90))
+  const view = { ...g.view }
+  tick(g, { ...hold(0, -90), reel: -1.6 })
+  for (let n = 0; n < 60; n++) tick(g, hold(0, -90))
   const near = d.point(h)
-  assert(distance(near,g.actor)<distance(before,g.actor)-0.7)
-  assert.deepEqual(g.view,view)
-  tick(g,{...hold(0,-90), reel:-10000})
-  for(let n=0; n<60; n++) tick(g, hold(0,-90))
+  assert(distance(near, g.actor) < distance(before, g.actor) - 0.7)
+  assert.deepEqual(g.view, view)
+  tick(g, { ...hold(0, -90), reel: -10000 })
+  for (let n = 0; n < 60; n++) tick(g, hold(0, -90))
   assert(g.branch.distanceGoal >= 1.039)
   const close = d.point(h)
-  tick(g,{...hold(0,-90),reel:10000})
-  for(let n=1;n<=75;n++){
+  tick(g, { ...hold(0, -90), reel: 10000 })
+  for (let n = 1; n <= 75; n++) {
     const prior = d.point(h)
-    tick(g,hold(Math.min(n,40),-90))
-    assert(length3(d.point(h),prior)<0.29)
-    assert(length3(hand(g.actor),g.branch.end) <= reach+0.1)
+    tick(g, hold(Math.min(n, 40), -90))
+    assert(length3(d.point(h), prior) < 0.29)
+    assert(length3(hand(g.actor), g.branch.end) <= reach + 0.1)
   }
-  assert(g.branch.caught && distance(d.point(h),g.actor)>distance(close,g.actor)+0.85)
-  assert(g.branch.distanceGoal<reach)
-  assert.deepEqual(g.view,view)
-  tick(g,{...hold(40,-90),toss:1})
+  assert(g.branch.caught && distance(d.point(h), g.actor) > distance(close, g.actor) + 0.85)
+  assert(g.branch.distanceGoal < reach)
+  assert.deepEqual(g.view, view)
+  tick(g, { ...hold(40, -90), toss: 1 })
   assert(!g.branch.target && !g.branch.direct && !g.branch.distanceGoal)
-  assert(g.drain().some(c=>c.kind==='throw'))
+  assert(g.drain().some((c) => c.kind === 'throw'))
   const v = d.active.get(binding).body.linvel()
-  assert(v.x > 0 && v.y > 0 && Math.hypot(v.x,v.y,v.z)<=8.21)
-  tick(g,{},120)
+  assert(v.x > 0 && v.y > 0 && Math.hypot(v.x, v.y, v.z) <= 8.21)
+  tick(g, {}, 120)
   assert(!g.story.peel && d.changed.has(binding))
   d.dispose()
 })

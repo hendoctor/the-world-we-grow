@@ -3,6 +3,8 @@ import type { Point, XZ } from './math'
 export const STEP = 1 / 60
 export const WORLD_ID = 'rain-creek' as const
 export const CEDAR = 'cedar' as const
+export const heroes = [CEDAR, 'redwood'] as const
+export type Hero = (typeof heroes)[number]
 export type Action = 'jump' | 'root' | 'reach' | 'plant' | 'look' | 'listen'
 /** Local pointer input. A grip selects a material point along one member.
  * The desired translation is relative to that point at press time. */
@@ -16,6 +18,8 @@ export interface Intent {
   move: XZ
   yaw: number
   jump: boolean
+  /** A fresh hardware press, even if two edges were sampled on consecutive ticks. */
+  jumpPressed?: boolean
   brace: boolean
   reach: boolean
   plant: boolean
@@ -48,7 +52,7 @@ export const rest = (): Intent => ({
   tap: false,
 })
 export interface Actor extends Point {
-  id: typeof CEDAR
+  id: Hero
   vx: number
   vy: number
   vz: number
@@ -62,6 +66,12 @@ export interface Actor extends Point {
   strain: number
   coyote: number
   jumpBuffer: number
+  jumpHeld: boolean
+  /** A distinct launch earns one aerial kick. Hanging and falling earn none. */
+  jumps: 0 | 1 | 2
+  flightTime: number
+  flip: number
+  throwTime: number
   impact: number
   growth: number
   growthGoal: number
@@ -87,7 +97,7 @@ export interface Surface {
 export type View = { yaw: number; pitch: number; first: boolean }
 export interface LocalCommand {
   route: 'solo'
-  actor: typeof CEDAR
+  actor: Hero
   intent: Intent
 }
 export interface SharedCommand {

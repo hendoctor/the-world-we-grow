@@ -2,6 +2,7 @@ import { axisX, throat } from '../world/bridge'
 import { bridgeArm, nearBridge, soffit, tunnelWeight } from '../game/bridge'
 import * as T from 'three'
 import type { Adventure } from '../game/adventure'
+import { body } from '../game/body'
 import { stemCentre, trunkRadius } from '../game/contacts'
 import type { Plant } from '../world/landmarks'
 import { traits, logBody } from '../game/motion'
@@ -245,7 +246,8 @@ export class Rig {
       { first } = game.view,
       cam = this.camera
     const dt = clamp(elapsed, 0, 0.245)
-    const { height, eyes } = traits(a.growth)
+    const { height } = traits(a.growth)
+    const { eyes } = body(a)
     const portrait = cam.aspect < 0.86
     const distance = Math.hypot(this.previous.x - a.x, this.previous.z - a.z)
     const cut = distance > 2.15 || Math.abs(this.previous.y - a.y) > 1.8
@@ -304,7 +306,10 @@ export class Rig {
       if (Number.isFinite(headroom) && headroom > a.y + 1.3) pivot.y = Math.min(pivot.y, headroom - 0.24)
     }
     if (houseBounds(pivot, 1) && a.y < 8.7 && !game.traverse.hanging) pivot.y = Math.min(pivot.y, 8.86)
-    const boom = (portrait ? 7.06 : 5.96) * this.zoom * (height / 3.1) ** 0.48
+    // Allow room for Redwood’s long elbows and crown on the narrowest
+    // phone views. The normal clearance sweep still owns the final boom.
+    const shoulderRoom = a.id === 'redwood' ? 0.86 * (1 - smooth(0.48, 0.83, cam.aspect)) : 0
+    const boom = (portrait ? 7.06 + shoulderRoom : 5.96) * this.zoom * (height / 3.1) ** 0.48
     const normalShoulder =
       (portrait ? 0.49 : 0.94) +
       frame * (portrait ? 0.33 : 0.66) +
@@ -329,7 +334,7 @@ export class Rig {
     const sideWeight = Math.max(0, channelSide)
     const shoulder = mix(
       mix(normalShoulder, portrait ? Math.min(1.47, cam.aspect * 3.2) : 1.52, Math.max(0, -channelSide)),
-      portrait ? -1.115 - 0.114 * smooth(4, 4.8, toThroat) : -1.72,
+      portrait ? -1.115 - 0.114 * smooth(4, 4.8, toThroat) + 0.31 * shoulderRoom : -1.72,
       sideWeight,
     )
     // Tuck the chase lens below the vault while preserving exact view yaw

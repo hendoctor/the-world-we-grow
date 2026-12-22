@@ -1,3 +1,4 @@
+import { body as dimensions } from './body'
 import R from '@dimforge/rapier3d-compat'
 import { type Point, type XZ, distance, clamp } from './math'
 import { STEP, type Actor } from './contracts'
@@ -125,7 +126,8 @@ export class Dynamics {
   private colliders = new Map<number, Hold>()
   private pieces = new Map<string, R.RigidBody>()
   private player?: R.RigidBody
-  private guarding = false
+  private playerWidth = 0
+  private playerHalf = 0
   private origin?: XZ
   private idle = 0
   private time = 0
@@ -310,11 +312,13 @@ export class Dynamics {
             }),
         )
     }
+    const fit = dimensions(a)
     const player = (this.player = w.createRigidBody(
-      R.RigidBodyDesc.kinematicPositionBased().setTranslation(a.x, a.y + 0.97, a.z),
+      R.RigidBodyDesc.kinematicPositionBased().setTranslation(a.x, a.y + fit.centre, a.z),
     ))
-    this.guarding = false
-    w.createCollider(R.ColliderDesc.capsule(0.55, 0.35).setFriction(0.22), player)
+    this.playerWidth = fit.radius
+    this.playerHalf = fit.half
+    w.createCollider(R.ColliderDesc.capsule(fit.half, fit.radius).setFriction(0.22), player)
     const list = this.nearby(a, 14)
     if (staged && !keep.length) {
       this.staged = { at: { x: a.x, z: a.z }, list, next: 0 }
@@ -646,10 +650,12 @@ export class Dynamics {
         : capacity
     const limit = Math.min(1, grip / Math.max(length(force), 0.01))
     const impulse = norm(force, STEP * limit)
+    // Bias a braced pull toward the gripped end so the free tail swings
+    // out of the approach. The log's mass still carries part of the load.
     const application = pointAt(
       body.translation(),
       hit,
-      lift ? 0.14 : h.lodged ? (direct ? 0.68 : 0.86) : 0.46,
+      lift ? 0.14 : h.lodged ? (direct ? 0.73 : 0.86) : 0.46,
     )
     body.applyImpulseAtPoint(impulse, application, true)
     if (justFreed && (attached(h) || h.lodged)) {
@@ -783,7 +789,8 @@ export class Dynamics {
       this.prepare(a)
     }
     this.idle = 0
-    this.player!.setNextKinematicTranslation({ x: a.x, y: a.y + 0.97, z: a.z })
+    const fit = dimensions(a)
+    this.player!.setNextKinematicTranslation({ x: a.x, y: a.y + fit.centre, z: a.z })
     let guard = false
     const speeds = new Map<string, Point>()
     for (const [id, live] of this.active) {
@@ -865,9 +872,14 @@ export class Dynamics {
     // A timber collider is inset from its bark, especially at the cut
     // ends. Give the kinematic trunk room for that taper while a dragged
     // beam settles, or each overlap correction pushes Cedar down the bank.
-    if (guard !== this.guarding) {
-      this.player!.collider(0).setRadius(guard ? trunkRadius + 0.25 : 0.35)
-      this.guarding = guard
+    const width = guard ? trunkRadius + 0.25 : fit.radius
+    if (Math.abs(width - this.playerWidth) > 0.001) {
+      this.player!.collider(0).setRadius(width)
+      this.playerWidth = width
+    }
+    if (Math.abs(fit.half - this.playerHalf) > 0.001) {
+      this.player!.collider(0).setHalfHeight(fit.half)
+      this.playerHalf = fit.half
     }
     this.world!.step(this.events!)
     // Collect first, change body types only outside the Rapier callback.

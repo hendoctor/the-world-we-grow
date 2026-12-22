@@ -56,7 +56,7 @@ export function walkAt(site, previous, extra) {
 }
 export function tick(g, patch = {}, count = 1) {
   for (let n = 0; n < count; n++)
-    g.tick({ route: 'solo', actor: 'cedar', intent: { ...rest(), yaw: g.view.yaw, ...patch } })
+    g.tick({ route: 'solo', actor: g.actor.id, intent: { ...rest(), yaw: g.view.yaw, ...patch } })
 }
 export const tug = { brace: true, reach: true },
   north = { move: { x: 0, z: -1 }, sprint: true }

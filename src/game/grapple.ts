@@ -1,3 +1,4 @@
+import { body as dimensions } from './body'
 import { type Anchor, hand, length3, reach } from './contacts'
 import type { Adventure } from './adventure'
 import type { Actor, Intent, Surface } from './contracts'
@@ -241,7 +242,7 @@ export class Branch {
         d = distance(a, p)
       if (d < 0.72 || d > REACH + 2.8) return
       const yaw = Math.abs(wrap(direction(a, p) - g.view.yaw))
-      const pitch = Math.abs(Math.atan2(p.y - a.y - traits(a.growth).eyes, d) - g.view.pitch)
+      const pitch = Math.abs(Math.atan2(p.y - a.y - dimensions(a).eyes, d) - g.view.pitch)
       const close = t.id === WIND && gap(a, logBody(g.log.offset)) <= traits(a.growth).length
       // A queued leaf tap may arrive after a turn or a lens change.
       // Apply the same view limit as a fresh reach in the current frame.

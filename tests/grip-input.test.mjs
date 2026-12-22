@@ -4,6 +4,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Input } from '../src/interface/input.ts'
 import { rest } from '../src/game/contracts.ts'
+import { Adventure } from '../src/game/adventure.ts'
+import { record, tick, timber } from './bridge-scenes.mjs'
+import { land } from './holds.mjs'
+import { reach } from '../src/game/contacts.ts'
 
 class Control extends EventTarget {
   style = {}
@@ -30,7 +34,7 @@ class Control extends EventTarget {
   }
 }
 
-function setup(t) {
+function setup(t, live, pick) {
   const controls = new Map()
   const control = (id) => {
     if (!controls.has(id)) controls.set(id, new Control())
@@ -42,7 +46,7 @@ function setup(t) {
     delete globalThis.window
     delete globalThis.document
   })
-  const game = { view: { yaw: 0, pitch: 0, first: false }, branch: {} }
+  const game = live ?? { view: { yaw: 0, pitch: 0, first: false }, branch: {} }
   const canvas = control('scene')
   const noop = () => {}
   let zoom = 0
@@ -51,20 +55,21 @@ function setup(t) {
     () => 'game',
     () => false,
     noop,
-    (k) => zoom += k,
-    noop,
+    (k) => (zoom += k),
+    () => live?.releaseControls(),
     () => 1,
-    (x, y) => {
-      if (x < 200) return
-      let start = true
-      return {
-        sample(px, py) {
-          const press = { id: 'piece', u: 0.5, start, offset: { x: px - x, y: y - py, z: 0 } }
-          start = false
-          return press
-        },
-      }
-    },
+    pick ??
+      ((x, y) => {
+        if (x < 200) return
+        let start = true
+        return {
+          sample(px, py) {
+            const press = { id: 'piece', u: 0.5, start, offset: { x: px - x, y: y - py, z: 0 } }
+            start = false
+            return press
+          },
+        }
+      }),
   )
   const post = (target, type, props = {}) =>
     target.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), props))
@@ -78,7 +83,16 @@ function setup(t) {
       buttons: mouse ? 1 : 0,
     })
   }
-  return { input, game, canvas, zoom: () => zoom, stick: control('stick'), sample: () => input.sample(game), post, point }
+  return {
+    input,
+    game,
+    canvas,
+    zoom: () => zoom,
+    stick: control('stick'),
+    sample: () => input.sample(game),
+    post,
+    point,
+  }
 }
 
 test('a thumb can steer during a grip, and only the owner can move or release the piece', (t) => {
@@ -140,7 +154,11 @@ test('releasing the primary mouse button ends a drag even with the secondary but
 
 function mouse(canvas, type, x, y, at) {
   const e = Object.assign(new Event(type, { cancelable: true }), {
-    pointerType: 'mouse', pointerId: 7, clientX: x, clientY: y, button: 0,
+    pointerType: 'mouse',
+    pointerId: 7,
+    clientX: x,
+    clientY: y,
+    button: 0,
     buttons: type === 'pointerup' ? 0 : 1,
   })
   Object.defineProperty(e, 'timeStamp', { value: at })
@@ -199,23 +217,208 @@ test('fine moves, steady view, interrupted drags and touch never coast', (t) => 
 })
 
 test('wheel ownership follows a live movable target and never survives release or cancellation', (t) => {
-  const {canvas, game, post, sample, zoom} = setup(t)
+  const { canvas, game, post, sample, zoom } = setup(t)
   sample()
-  const wheel = (deltaY, deltaMode=0) => post(canvas,'wheel',{deltaY,deltaMode})
+  const wheel = (deltaY, deltaMode = 0) => post(canvas, 'wheel', { deltaY, deltaMode })
   wheel(100)
   assert(Math.abs(zoom() - 0.072) < 1e-9)
-  game.branch = {caught:true, target:{anchor:{h:{mass:10}}}}
-  wheel(-1,1)
+  game.branch = { caught: true, target: { anchor: { h: { mass: 10 } } } }
+  wheel(-1, 1)
   assert.equal(sample().reel, -32 * 0.0048)
   assert.equal(sample().reel, undefined)
   wheel(0.5)
   assert.equal(sample().reel, 0.0024)
-  wheel(1000,2)
+  wheel(1000, 2)
   assert.equal(sample().reel, 1.6)
   wheel(-150)
   post(window, 'blur')
   game.branch = {}
   assert(!sample().reel)
   wheel(-100)
-  assert.equal(zoom(),0)
+  assert.equal(zoom(), 0)
 })
+
+test('four open-ground taps make two edges, one pair never spends both jumps', (t) => {
+  const { canvas, stick, point, post, sample } = setup(t)
+  let n = 0
+  const tap = (x = 30) => {
+    point(canvas, 'pointerdown', ++n, x, 50)
+    point(canvas, 'pointerup', n, x, 50)
+    return sample()
+  }
+  point(stick, 'pointerdown', 20, 50, 23)
+  for (const jump of [false, true, false, true]) {
+    const out = tap()
+    assert.equal(out.jump, jump)
+    assert(out.move.z < 0 && !out.grip)
+  }
+  assert(!tap().jump)
+  post(window, 'pointercancel')
+  assert(!tap().jump)
+  assert(!tap(220).jump)
+  assert(!tap().jump)
+  point(canvas, 'pointerdown', ++n, 30, 50)
+  point(canvas, 'pointermove', n, 75, 50)
+  point(canvas, 'pointerup', n, 30, 50)
+  assert(!sample().jump && !tap().jump)
+})
+
+test('both a right-button hold and keyboard grab can reel, a fixed anchor still permits zoom', (t) => {
+  const { canvas, point, game, post, sample, zoom } = setup(t)
+  sample()
+  for (const mouse of [true, false]) {
+    if (mouse) point(canvas, 'pointerdown', 1, 90, 100, true, 2)
+    else post(window, 'keydown', { code: 'KeyE' })
+    assert(sample().reach)
+    game.branch = { caught: true, target: { anchor: { h: { mass: 9 } } } }
+    post(canvas, 'wheel', { deltaY: -2, deltaMode: 1 })
+    assert(sample().reel < 0)
+    assert.equal(zoom(), 0)
+    if (mouse) point(canvas, 'pointerup', 1, 90, 100, true, 2)
+    else post(window, 'keyup', { code: 'KeyE' })
+    game.branch = {}
+    assert(!sample().reach)
+  }
+  game.branch = { caught: true, target: { anchor: { h: { mass: 0 } } } }
+  post(canvas, 'wheel', { deltaY: 5 })
+  assert(zoom() > 0 && !sample().reel)
+})
+
+for (const hero of ['cedar', 'redwood'])
+  for (const source of ['left', 'right', 'key']) {
+    test(
+      hero + ' reels the actual alder by ' + source + ' with pixel and notch input then gives zoom back',
+      (t) => {
+        const g = new Adventure(land, record('lodged').state, hero)
+        const pick = () => {
+          let first = true
+          return {
+            target: { id: timber },
+            sample(x, y) {
+              const start = first
+              first = false
+              return {
+                id: timber,
+                u: 0.91,
+                start,
+                offset: { x: (x - 250) * 0.006, z: (y - 120) * 0.006, y: 0 },
+              }
+            },
+          }
+        }
+        const { canvas, post, sample, point, zoom } = setup(t, g, pick)
+        const next = (count = 1) => {
+          for (let i = 0; i < count; i++) tick(g, sample())
+        }
+        const wheel = (deltaY, deltaMode = 0) => post(canvas, 'wheel', { deltaY, deltaMode })
+        next(5)
+        const yaw = g.view.yaw
+        const start =
+          source === 'key'
+            ? () => post(window, 'keydown', { code: 'KeyE' })
+            : () => point(canvas, 'pointerdown', 40, 250, 120, true, source === 'right' ? 2 : 0)
+        start()
+        next(24)
+        assert.equal(g.branch.target?.id, timber)
+        assert(g.branch.caught)
+        wheel(-0.5)
+        next()
+        const from = g.branch.distanceGoal
+        assert(from > 1.04 && from < reach)
+        wheel(-3, 1)
+        next(12)
+        const near = g.branch.distanceGoal
+        assert(near < from - 0.35)
+        wheel(120)
+        next(20)
+        assert(g.branch.distanceGoal > near + 0.48)
+        assert.equal(zoom(), 0)
+        assert(Math.abs(g.view.yaw - yaw) < 1e-6)
+        for (let k = 0; k < 8; k++) {
+          wheel(k < 4 ? -640 : 640)
+          next(12)
+          assert(g.branch.distanceGoal >= 1.04 && g.branch.distanceGoal <= reach - 0.39)
+        }
+        if (source === 'left') point(canvas, 'pointerup', 40, 250, 120, true)
+        else if (source === 'right') post(canvas, 'lostpointercapture', { pointerId: 40 })
+        else {
+          post(window, 'keyup', { code: 'KeyE' })
+          post(window, 'keydown', { code: 'KeyQ' })
+        }
+        next()
+        assert(!g.branch.caught)
+        assert.equal(g.branch.distanceGoal, undefined)
+        wheel(100)
+        assert(zoom() > 0.071)
+        assert.equal(sample().reel, undefined)
+        g.contacts.bodies.dispose()
+      },
+    )
+  }
+
+for (const hero of ['cedar', 'redwood'])
+  test(
+    hero + ' can click a real prop between frames and drag, release or cancel without a camera transfer',
+    (t) => {
+      const g = new Adventure(land, record('lodged').state, hero)
+      const pick = () => {
+        let start = true
+        return {
+          target: { id: timber },
+          sample(x, y) {
+            const result = {
+              id: timber,
+              u: 0.91,
+              start,
+              offset: { x: (x - 250) * 0.006, z: (y - 120) * 0.006, y: 0 },
+            }
+            start = false
+            return result
+          },
+        }
+      }
+      const { canvas, post, sample, zoom } = setup(t, g, pick)
+      const advance = (n = 1) => {
+        for (let i = 0; i < n; i++) tick(g, sample())
+      }
+      const click = (time, duration = 30, dx = 0) => {
+        mouse(canvas, 'pointerdown', 250, 120, time)
+        if (dx) mouse(canvas, 'pointermove', 250 + dx, 120, time + duration * 0.5)
+        mouse(canvas, 'pointerup', 250 + dx, 120, time + duration)
+      }
+      advance()
+      const yaw = g.view.yaw
+      click(0, 80)
+      advance(20)
+      assert(g.branch.caught && g.branch.direct)
+      post(canvas, 'wheel', { deltaY: -20, deltaMode: 0 })
+      advance()
+      assert(g.branch.distanceGoal > 0 && !zoom())
+      click(380)
+      advance(30)
+      assert(!g.branch.caught)
+      click(1000, 255)
+      advance(20)
+      assert(!g.branch.caught)
+      click(1500, 50, 68)
+      advance(20)
+      assert(!g.branch.caught)
+      click(2000)
+      advance(19)
+      assert(g.branch.caught)
+      mouse(canvas, 'pointerdown', 250, 120, 2400)
+      mouse(canvas, 'pointermove', 291, 144, 2630)
+      advance(2)
+      assert(g.branch.direct?.moved)
+      mouse(canvas, 'pointerup', 291, 144, 2860)
+      advance(25)
+      assert(!g.branch.caught && Math.abs(g.view.yaw - yaw) < 1e-6)
+      click(3320)
+      advance(18)
+      assert(g.branch.caught)
+      post(window, 'blur')
+      advance(20)
+      assert(!g.branch.caught)
+      g.contacts.bodies.dispose()
+    },
+  )

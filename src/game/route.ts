@@ -5,7 +5,7 @@ import type { XZ } from './math'
 import { distance } from './math'
 import { sites, grove, roadway } from '../world/landmarks'
 import { onBank, onPath, middle, REGION, FARM, LOG } from '../world/basin'
-import type { Tap, Save, Chapter, Site } from './chapter'
+import type { Tap, Save, Chapter, Site, Actor } from './chapter'
 import { available, flowing } from './chapter'
 import raw from './chapter.json'
 
@@ -16,16 +16,23 @@ export const intro = [
   'Their AI kept filling the fields with things nobody needed.',
   'The rain has come back. My family’s roots are still dry.',
 ]
+export const names = { cedar: 'Cedar', redwood: 'Redwood' } as const
+export function companion(id: keyof typeof names) {
+  return id === 'cedar' ? names.redwood : names.cedar
+}
+export function lineFor(id: Actor, line: string) {
+  return line.replace('{hero}', names[id])
+}
 export const voices = {
-  first: 'Cedar, can you hear the creek? It’s gone quiet here.',
+  first: '{hero}, can you hear the creek? It’s gone quiet here.',
   farm: 'All those trays. Every one marked for the same delivery.',
   brace: 'That stone will hold the branch up now.',
   peel: 'That’s better. Look how the water slips past the stones.',
-  flow: 'I hear it, Cedar. Water under the road!',
+  flow: 'I hear it, {hero}. Water under the road!',
   take: 'There’s room for one more in our grove.',
   guide: 'My roots can feel yours again.',
-  home: 'Right here, in the hollow between our roots.',
-  sow: 'You and me, Cedar. And now, one more.',
+  home: 'Right here, in the hollow by the old redwood.',
+  sow: 'You and me, {hero}. And now, one more.',
 } as const
 // Short exchanges are tied to places on this walk. They never block input.
 export const exchanges = [
@@ -33,9 +40,13 @@ export const exchanges = [
   [79, 'Redwood', 'Do you see the old apple trees? The ditch begins just beyond them.'],
   [202, 'Cedar', 'I remember this sound. You used to hold a branch over me when it rained.'],
   [248, 'Redwood', 'When you were a seed, this creek carried you right to my roots.'],
-  [302, 'Redwood', 'Look where the water slows, Cedar. Something’s caught in the reeds.'],
-  [376, 'Cedar', 'Hold on, little seed. I know a good place for you.'],
+  [302, 'companion', 'Look where the water slows. Something’s caught in the reeds.'],
+  [376, 'hero', 'Hold on, little seed. I know a good place for you.'],
 ] as const
+
+export function speaker(id: Actor, who: (typeof exchanges)[number][1]) {
+  return who === 'hero' ? names[id] : who === 'companion' ? companion(id) : who
+}
 
 export type Channel = 'rill0' | 'rill1' | 'rill2'
 export type Verb = Tap | Channel
@@ -84,10 +95,10 @@ export const bend = task(
 )
 export const home = task(
   'sow',
-  'Redwood’s hollow',
+  'Old redwood hollow',
   'plant',
-  'Plant beside Redwood',
-  'Find the crescent of wet soil under the arch of Redwood’s roots.',
+  'Plant beside the old redwood',
+  'Find the crescent of wet soil under the arch of the old redwood’s roots.',
 )
 export const channels: Goal[] = grove.map((_, i) => ({
   id: ('rill' + i) as Channel,
@@ -100,20 +111,20 @@ export const channels: Goal[] = grove.map((_, i) => ({
   hint: [
     'Brace at the root by the water. It runs uphill to a thirsty ash.',
     'Wade across or use the stepping stones. Brace where the alder’s root meets the creek.',
-    'On the right bank, find the last dry root below Redwood and guide the water up to the grove.',
+    'On the right bank, find the last dry root below the old redwood and guide the water up to the grove.',
   ][i],
 }))
 export const goals = [...waters, bend, ...channels, home]
 
-export function choices(s: Save, mask: number) {
-  const taps = available(s, 'cedar')
+export function choices(s: Save, mask: number, player: Actor = 'cedar') {
+  const taps = available(s, player, player)
   if (!flowing(s)) return waters.filter((g) => taps.includes(g.id as Tap))
   if (s.seed === 'planted') return []
   const dry = channels.filter((_, i) => !(mask & (1 << i)))
   return [...(s.seed === 'waiting' ? [bend] : []), ...dry, ...(s.seed === 'held' && mask === 7 ? [home] : [])]
 }
-export function nearestGoal(s: Save, mask: number, p: XZ, near = true) {
-  const c = choices(s, mask)
+export function nearestGoal(s: Save, mask: number, p: XZ, near = true, player: Actor = 'cedar') {
+  const c = choices(s, mask, player)
   const sorted = c
     .filter((g) => distance(g.pos, p) < (near ? g.range : 23))
     .sort((a, b) => distance(p, a.pos) - distance(p, b.pos))
@@ -137,7 +148,7 @@ export function location(p: XZ) {
   if (s < 366) return 'Reed bend'
   if (s < 465) return 'Ash clearing'
   if (s < 504) return 'Alder shallows'
-  return 'Redwood’s hollow'
+  return 'Old redwood hollow'
 }
 
 // An optional compass follows the accessible side of the stream, including
