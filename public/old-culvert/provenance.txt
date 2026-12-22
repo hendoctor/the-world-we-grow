@@ -11,9 +11,12 @@ The 27-second silent landscape film was captured from the authentic public
 v7 world at commit 7bf321eaac31743f87a4d5849c8ce2e1d112b649. Director cameras
 show the initial creek, stone culvert, canopy and path. No restoration state,
 quest payoff, altered geography, baked UI or invented gameplay is shown.
-This landscape cut contains no final guardian character inserts. Those inserts
-require coordinated capture against the completed character revision before
-the candidate is considered ready for release.
+The final menu revision was captured from integration b0a004441a4bca88e5ce2b02b6af8052c52f972e,
+using the finished original models from character source
+54c08891f3d64aeba172d7180beb38a658aa48d8. Cedar and Redwood appear separately
+in small distant glimpses at grounded initial-state locations. No placeholder
+character is represented as final. The v7 renderer is retained. Slow 0.75-second
+shot dissolves and a circular closing blend join three authentic locations.
 
 Music: D major / B minor, 90 quarter-notes per minute, 6/8, 36 bars, 72 seconds.
 Each audio file has 250 ms periodic codec guards. Runtime extracts [0.25,72.25)

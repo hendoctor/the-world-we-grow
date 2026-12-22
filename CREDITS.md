@@ -6,7 +6,7 @@ The World We Grow uses original procedural characters, animal models, terrain, s
 
 The respective owners retain rights in the original game, code and artwork. Publication of this source does not grant a general open-source license. GitHub’s terms and the individual third-party licenses below continue to apply.
 
-The silent menu landscape film is an original capture of the public v7 initial world. Soundtrack and capture provenance, exact asset hashes and usage details are in [Old Culvert provenance](public/old-culvert/provenance.txt), [the media manifest](public/old-culvert/manifest.json) and [the staged integration handoff](docs/old-culvert-audio.md). No external reference footage or audio is included.
+The silent menu landscape film is an original capture of the v7 initial world with the finished original guardians appearing in the distance. Soundtrack and capture provenance, exact asset hashes and usage details are in [Old Culvert provenance](public/old-culvert/provenance.txt), [the media manifest](public/old-culvert/manifest.json) and [the integration handoff](docs/old-culvert-audio.md). No external reference footage or audio is included.
 
 ## RootedAI
 

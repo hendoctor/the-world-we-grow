@@ -85,13 +85,13 @@ reduced motion, paused background, Save-Data, 2G/3G, low capacity devices and
 media failure. Video never receives pointer events and unloads behind gameplay,
 settings, the website modal or a hidden document. Titles/actions are live HTML.
 
-The captured cut is authentic **initial-state landscape only**. It has no
-restoration payoff, alternate geography, fake UI, copied reference media, or
-stand-in presented as a final guardian. Occasional distant Cedar/Redwood inserts
-must be captured against the coordinated final character revision. Do not
-publish this candidate independently. Rebase/merge with the character, mobile
-and renderer lanes in a coordinated release, repeat their hardware/release gates
-and inspect the final distant frames before public publication.
+The final menu cut uses authentic **initial-state geography** with small distant
+glimpses of the finished Cedar and Redwood models from character source
+`54c08891f3d64aeba172d7180beb38a658aa48d8`. It has no restoration payoff,
+alternate geography, fake UI, copied reference media or character stand-ins.
+The capture uses the integrated game on the verified v7 renderer; the separate
+graphics upgrade remains held. Publish through the coordinated release process
+after merged input, save, media and rendered gameplay checks pass.
 
 The reviewed optional manifest contains exact hashes/sizes; the artifact check
 keeps the existing 8 MiB core budget and separately caps optional media at 20 MiB.
@@ -101,9 +101,10 @@ weakening the binary requirement. Dependency versions are unchanged.
 QA: unit/gameplay suite, production build, full media decodes, 2,700 ordered-pair
 bar-phase/codec transitions, native Chrome 24/44.1/48 kHz decode/loop tests,
 keyboard/touch layout, mute/pause/retry, media-blocked and reduced-motion cases.
-Physical iOS/Android speakers, Safari/WebKit and final guardian/renderer merged
-hardware testing remain release gates. Localhost performance numbers are review
-measurements, not a mobile-network or hardware performance guarantee.
+Physical iOS/Android speakers and Safari/WebKit remain untested. The final merged
+game is tested in Windows Chrome with actual graphics and emulated touch layouts;
+see the release handoff for current receipts. Localhost performance numbers are
+review measurements, not a mobile-network or hardware performance guarantee.
 
 ## Local baseline / candidate measurements
 

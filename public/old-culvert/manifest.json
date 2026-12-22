@@ -1,7 +1,7 @@
 {
   "revision": 3,
-  "initialStateLandscapeOnly": true,
-  "finalGuardianInsertsPending": true,
+  "initialStateLandscapeOnly": false,
+  "finalGuardianInsertsPending": false,
   "publicWorldCommit": "7bf321eaac31743f87a4d5849c8ce2e1d112b649",
   "musicPeriodFrames": 3456000,
   "sampleRate": 48000,
@@ -58,28 +58,32 @@
     },
     {
       "file": "old-culvert/menu-mobile.mp4",
-      "bytes": 1727716,
-      "sha256": "6f0c2cda2678ac9b80a5113f468862d771bfdc9c39838dc2d49074f3325bb34d"
+      "bytes": 1709173,
+      "sha256": "4a4f0a4eb681299e021327e3d6977892047f7cd02d8de4ad096697d14dc6ce58"
     },
     {
       "file": "old-culvert/menu.mp4",
-      "bytes": 3015457,
-      "sha256": "97ef2b7fb98a7f994bd7ad28e0fabd306b0c152c19ede97d8efdacce1691d704"
+      "bytes": 3017160,
+      "sha256": "615f6377bd073f24b84cc0137e8fe1a9c60116fd81fe17d7160f081ba4cd8daa"
     },
     {
       "file": "old-culvert/poster-mobile.jpg",
-      "bytes": 39479,
-      "sha256": "e749a7240ff27ad6bd25fbfa24be6c63ad425e267360bd67973ef2d1584fc92f"
+      "bytes": 42636,
+      "sha256": "6d9358357ed2b7bcd2807832ee65c9b4c15436195b5a4d7cc82605e1134431c7"
     },
     {
       "file": "old-culvert/poster.jpg",
-      "bytes": 124947,
-      "sha256": "9b6d8f0a9d86e68b1dbe517000da4bea1534685c73eb8c55db14aa501053276d"
+      "bytes": 137292,
+      "sha256": "10cf2e68db8e0418093a5d24f59e68102849a131e85665d48960d4838909b3a8"
     },
     {
       "file": "old-culvert/provenance.txt",
-      "bytes": 1909,
-      "sha256": "60621cf3df7f48eff613d58a9a859932c8059a413a1f5702f5a46b9028d99e8e"
+      "bytes": 2173,
+      "sha256": "726fffb025873d527710390473960347c108a19a873677928a2e6bbb97530607"
     }
-  ]
+  ],
+  "menuRevision": 4,
+  "initialStateOnly": true,
+  "guardianSourceCommit": "54c08891f3d64aeba172d7180beb38a658aa48d8",
+  "menuCaptureIntegrationCommit": "b0a004441a4bca88e5ce2b02b6af8052c52f972e"
 }
