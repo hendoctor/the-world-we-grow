@@ -422,3 +422,64 @@ for (const hero of ['cedar', 'redwood'])
       g.contacts.bodies.dispose()
     },
   )
+
+for (const pointerType of ['touch', 'mouse'])
+  test(
+    pointerType + ' releases a flick once, even when the entire finish arrives between two frames',
+    (t) => {
+      const { canvas, game, sample } = setup(t)
+      const emit = (type, x, y, at, trail = []) => {
+        const e = Object.assign(new Event(type, { cancelable: true }), {
+          pointerType,
+          pointerId: 8,
+          clientX: x,
+          clientY: y,
+          button: 0,
+          buttons: type === 'pointerup' ? 0 : 1,
+          getCoalescedEvents: () => trail,
+        })
+        Object.defineProperty(e, 'timeStamp', { value: at })
+        canvas.dispatchEvent(e)
+      }
+      let clock = 0
+      const run = (kind, side, expected) => {
+        clock += 2000
+        game.branch = { caught: true, direct: { moved: true } }
+        emit('pointerdown', 250, 220, clock)
+        assert(sample().grip.start)
+        emit('pointermove', 300, 120, clock + 220)
+        assert(sample().grip)
+        // Simulate a held piece, then a final 99 px swipe in 38 ms.
+        // At low frame rates this can be delivered in one pointermove.
+        const points = [
+          [4, 0],
+          [46, 16],
+          [103, 38],
+        ].map(([x, dt]) => ({
+          clientX: 300 + x * side,
+          clientY: 120 + (kind === 'diagonal' ? x : 0),
+          timeStamp: clock + 650 + dt * (kind === 'slow' ? 6 : 1),
+        }))
+        const end = points.at(-1)
+        if (kind === 'single') {
+          for (const p of points) emit('pointermove', p.clientX, p.clientY, p.timeStamp)
+        } else emit('pointermove', end.clientX, end.clientY, end.timeStamp, points)
+        emit(
+          kind === 'cancel' ? 'pointercancel' : 'pointerup',
+          end.clientX,
+          end.clientY,
+          end.timeStamp + (kind === 'wait' ? 120 : 5),
+        )
+        const cmd = sample()
+        assert.equal(cmd.toss, expected, kind)
+        assert.equal(cmd.grip, undefined)
+        assert.equal(cmd.yaw, 0)
+        assert.equal(sample().toss, undefined)
+        assert(!canvas.hasPointerCapture(8))
+      }
+      run('single', 1, 1)
+      run('grouped', 1, 1)
+      run('grouped', -1, -1)
+      for (const k of ['wait', 'cancel', 'slow', 'diagonal']) run(k, 1, undefined)
+    },
+  )

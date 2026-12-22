@@ -269,11 +269,12 @@ export class Input {
       }
       const d = this.drag
       if (e.pointerType === 'touch') this.jumps.move(e.clientX, e.clientY)
-      if (this.click && Math.hypot(this.click.x - e.clientX, this.click.y - e.clientY) > 3)
-        this.click = undefined
-      if (d.grip) this.finish?.move(e.clientX, e.clientY, e.timeStamp)
       const apply = (p: PointerEvent) => {
-        if (!d.grip) {
+        if (d.grip) {
+          if (this.click && Math.hypot(this.click.x - p.clientX, this.click.y - p.clientY) > 3)
+            this.click = undefined
+          this.finish?.move(p.clientX, p.clientY, p.timeStamp)
+        } else {
           const locked = document.pointerLockElement === canvas && e.pointerType === 'mouse'
           const x = locked ? p.movementX : p.clientX - d.x
           const y = locked ? p.movementY : p.clientY - d.y
@@ -286,7 +287,9 @@ export class Input {
         d.x = p.clientX
         d.y = p.clientY
       }
-      const packets = d.mouse && e.getCoalescedEvents?.()
+      // A fast finish after a long hold can arrive in one pointermove.
+      // Preserve its timed samples, but move the object only on physics ticks.
+      const packets = (d.mouse || d.grip) && e.getCoalescedEvents?.()
       if (packets && packets.length) packets.forEach(apply)
       else apply(e)
     })
