@@ -24,7 +24,6 @@ export function finish(scene?: T.ShaderMaterial) {
       rain: lights?.rain ?? { value: 0 },
       depthPass: lights?.depthPass ?? { value: 0 },
       reflectPass: lights?.reflectPass ?? { value: 0 },
-      waterLine: lights?.waterLine ?? { value: 0 },
       russet: { value: 0 },
       time: { value: 0 },
       breeze: { value: 0.3 },
@@ -56,13 +55,14 @@ export function finish(scene?: T.ShaderMaterial) {
     }`,
     fragmentShader: /*glsl*/ `
     uniform vec3 sun;
-    uniform float studio,depthPass,reflectPass,waterLine,fp,rain,life;
+    uniform float studio,depthPass,reflectPass,fp,rain,life;
     varying vec3 N,P,C;
     varying vec2 grain;
     varying vec4 kind;
     void main(){
       if(depthPass>.5){gl_FragColor=vec4(1.);return;}
-      if(reflectPass>.5 && P.y<waterLine-.01)discard;
+      // Clip at the creek surface. The flow front is a distance along Z.
+      if(reflectPass>.5 && P.y<-.015)discard;
       vec3 n=normalize(N), eye=normalize(cameraPosition-P);
       if(dot(n,eye)<0.)n=-n;
       float rim=pow(1.-max(0.,dot(n,eye)),2.6);

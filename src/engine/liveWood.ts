@@ -47,12 +47,14 @@ export class LiveWood {
         for (let ch = 0; ch < 3; ch++)
           this.batch.color[k * 3 + ch] = (1 - t) * this.batch.color[k * 3 + ch] + t * fresh[ch] * stripe
       }
+    // A fifth harmonic shifts the centre of six-vertex rings.
+    const ridges = sides < 7 ? 2 : 5
     const ring = Array.from({ length: sides + 1 }, (_, j) => {
       const a = (j * TAU) / sides
       return {
         x: Math.cos(a),
         y: Math.sin(a),
-        scale: 1 + 0.085 * Math.cos(3 * a + seed) + 0.042 * Math.sin(5 * a - seed),
+        scale: 1 + 0.085 * Math.cos(3 * a + seed) + 0.042 * Math.sin(ridges * a - seed),
       }
     })
     return (path: T.Vector3[], width = 1) => {

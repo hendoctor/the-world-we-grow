@@ -1,5 +1,7 @@
 # Guardians, home menu and adaptive forest score
 
+This historical report covers the coordinated build recorded in revision 7ea8803. For the follow-up fixes and artifact identity, see [the integrated release notes](guardian-release.md).
+
 This release candidate combines both finished guardians, mobile gestures, the
 cinematic home menu and the original acoustic forest score on the verified v7
 renderer. The separate graphics upgrade is excluded. The verified locomotion

@@ -316,6 +316,9 @@ export class Creek {
     this.l.reflection.value = this.rt.texture
     this.frame = 0
   }
+  invalidate() {
+    this.frame = 0
+  }
   reflect(
     renderer: T.WebGLRenderer,
     scene: T.Scene,

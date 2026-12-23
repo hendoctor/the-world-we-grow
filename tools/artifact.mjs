@@ -74,5 +74,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     [...files.keys()].some((key) => /^rapier-[\w-]+\.bin$/.test(path.basename(key))),
     'Missing physics binary',
   )
+  const { validateGameAssets } = await import('./provenance.mjs')
+  validateGameAssets(path.resolve('dist'), files)
   console.log(JSON.stringify(version, null, 2))
 }

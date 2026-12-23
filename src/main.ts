@@ -28,8 +28,10 @@ async function main() {
   const menuFilm = new MenuFilm(el<HTMLVideoElement>('menu-film'))
   menuFilm.setReducedMotion(prefs.steady || !prefs.menuMotion)
   const view = await Viewport.create(canvas)
-  const saves = new Saves(view.basin, browserStore())
+  const openSaves = () => new Saves(view.basin, browserStore())
+  let saves = openSaves()
   let resume = saves.read()
+  let replacement: Saves | undefined
   let g = view.game
   const hud = new Hud(view)
   const sound = new Soundscape()
@@ -73,7 +75,7 @@ async function main() {
   let fromPicker: 'title' | 'pause' = 'title'
   const systemMotion = matchMedia('(prefers-reduced-motion: reduce)')
   switchHero.onchange = () => {
-    if (screen !== 'pause' || before !== 'game' || !g.actor.grounded || g.gesture) return
+    if (contextLost || screen !== 'pause' || before !== 'game' || !g.actor.grounded || g.gesture) return
     g.actor.id = switchHero.value === 'redwood' ? 'redwood' : 'cedar'
     write()
     dirty = true
@@ -87,6 +89,48 @@ async function main() {
     )
     el('new-walk').hidden = !resume
   }
+  function refreshEntrance() {
+    if (!saves.stale()) return false
+    const previous = resume
+    saves = openSaves()
+    resume = saves.read()
+    labelEntrance()
+    return !!previous !== !!resume || previous?.hero !== resume?.hero
+  }
+  function saveStatus() {
+    const changed = saves.stale()
+    const title = before === 'title'
+    const warning = changed || saves.failed
+    const message = changed
+      ? title
+        ? 'The saved walk changed in another tab. Go back to see the latest walk.'
+        : 'Another tab changed the saved walk. Progress here won’t save. Reload to open the saved walk.'
+      : saves.failed
+        ? 'Saving is unavailable. Progress lasts only until this tab closes.'
+        : ''
+    const button = el('resume')
+    const status = el('save-status')
+    const label = title ? 'Back' : warning ? 'Resume without saving' : 'Resume'
+    if (button.textContent !== label) button.textContent = label
+    // Keep the warning and action together above long trail hints. Move only
+    // the hint so changing tabs never removes a focused control or live region.
+    if (el('save-note').hidden !== warning) {
+      el('save-note').hidden = warning
+      if (warning) {
+        button.after(el('rest-goal'))
+        button.setAttribute('aria-describedby', status.id)
+      } else {
+        button.before(el('rest-goal'))
+        button.removeAttribute('aria-describedby')
+      }
+    }
+    if (status.textContent !== message) status.textContent = message
+  }
+  window.addEventListener('storage', () => {
+    if (!loaded) return
+    if (screen === 'title') refreshEntrance()
+    else if (saves.stale() && screen === 'pause') saveStatus()
+  })
   website.addEventListener('open', () => { menuFilm.setActive(false); sound.pause() })
   website.addEventListener('close', () => {
     menuFilm.setActive(screen === 'title')
@@ -152,7 +196,9 @@ async function main() {
     }
   }
   function toggleSound() {
-    if ((screen === 'title' || (screen === 'guardian' && fromPicker === 'title')) && !titleSoundUnlocked) {
+    // Only the home button advertises starting the soundtrack. The picker
+    // has a regular mute switch even on the first visit.
+    if (screen === 'title' && !titleSoundUnlocked) {
       titleSoundUnlocked = true
       // An explicit sound gesture can unmute. Begin never changes saved mute.
       if (!prefs.volume) prefs.volume = previousVolume
@@ -188,7 +234,11 @@ async function main() {
       budget.resume()
       canvas.focus({ preventScroll: true })
     }
-    if (next === 'title') el('begin').focus({ preventScroll: true })
+    if (next === 'pause') saveStatus()
+    if (next === 'title') {
+      refreshEntrance()
+      el('begin').focus({ preventScroll: true })
+    }
     dirty = true
   }
   function skip() {
@@ -204,8 +254,8 @@ async function main() {
     state.wildlife = view.wildlife.memory()
     lastSave = time
     lastRevision = g.revision
-    if (!saves.write(state)) return
-    resume = state
+    if (saves.write(state)) resume = state
+    if (screen === 'pause') saveStatus()
   }
   function chooseGuardian() {
     if (screen !== 'title' && screen !== 'pause') return
@@ -216,6 +266,7 @@ async function main() {
   function backFromPicker() {
     if (screen !== 'guardian') return
     if (replaceWalk.open) replaceWalk.close()
+    replacement = undefined
     characters.close()
     sound.pause()
     set(fromPicker)
@@ -224,11 +275,18 @@ async function main() {
   }
   replaceWalk.addEventListener('cancel', (e) => {
     e.preventDefault()
+    if (contextLost) return
     replaceWalk.close()
     el('guardian-begin').focus()
   })
   function startWalk() {
-    if (screen !== 'guardian') return
+    if (screen !== 'guardian' || !replacement) return
+    if (replacement.stale()) {
+      confirmWalk(true)
+      return
+    }
+    saves = replacement
+    replacement = undefined
     if (replaceWalk.open) replaceWalk.close()
     const hero = characters.hero
     characters.close()
@@ -244,20 +302,25 @@ async function main() {
     remainder = 0
     updateCameraLabel()
   }
-  function confirmWalk() {
-    if (screen !== 'guardian' || replaceWalk.open) return
-    if (!resume && !g.story.started) {
+  function confirmWalk(changed = false) {
+    if (screen !== 'guardian' || (replaceWalk.open && !changed)) return
+    // Browsing or cancelling must never rebase the old walk on newer saves.
+    replacement = openSaves()
+    const existing = replacement.read()
+    if (!changed && !existing && !resume && !g.story.started) {
       startWalk()
       return
     }
     el('replace-title').textContent = 'Begin as ' + names[characters.hero] + '?'
-    el('replace-help').textContent = 'Starting at Rain Meadow will replace your current walk on this browser.'
+    el('replace-help').textContent = changed || saves.stale()
+      ? 'The saved walk changed in another tab. Starting again will replace the latest walk on this browser.'
+      : 'Starting at Rain Meadow will replace your current walk on this browser.'
     el('reset').textContent = 'Start again'
-    replaceWalk.showModal()
+    if (!replaceWalk.open) replaceWalk.showModal()
     el('keep').focus()
   }
   function enter() {
-    if (!loaded || screen !== 'title') return
+    if (!loaded || screen !== 'title' || refreshEntrance()) return
     if (!resume) {
       chooseGuardian()
       return
@@ -313,7 +376,6 @@ async function main() {
     el<HTMLSelectElement>('character').disabled = !swap
     el('character-label').textContent = swap ? 'Character' : 'Character · change on landing'
     el('rest-goal').hidden = title
-    el('resume').textContent = title ? 'Back' : 'Resume'
     el('rest-place').textContent = location(g.actor)
     el('rest-hint').textContent =
       g.aim?.hint ?? 'The water is back. The first seed is safe. Walk wherever you like.'
@@ -321,9 +383,6 @@ async function main() {
     el('tidy').hidden = !g.contacts.bodies.changed.size && !g.log.offset
     el('return').textContent = g.done ? 'Return to the grove' : 'Return to trail'
     el('recovery').hidden = title || before === 'story'
-    el('save-status').textContent = saves.failed
-      ? 'Progress lasts only until this tab closes.'
-      : 'Progress saves in this browser. The grove waits for you.'
     el('pause-heading').textContent = title ? 'Before you go' : 'Rest here'
     changeTab(title)
     el('resume').focus({ preventScroll: true })
@@ -341,7 +400,7 @@ async function main() {
     if (prefs.guide) input.face(g)
   }
   function key(code: string) {
-    if (website.open || !loaded) return true
+    if (website.open || contextLost || !loaded) return true
     if (screen === 'pause') {
       if (code === 'Escape') unpause()
       return true
@@ -428,12 +487,12 @@ async function main() {
   }
   for (let [id, fn] of Object.entries(acts))
     input.bindAction(el(id), () => {
-      if (!loaded) return
+      if (!loaded || contextLost) return
       fn()
       if (screen === 'game') canvas.focus({ preventScroll: true })
     })
   document.addEventListener('keydown', (e) => {
-    if (website.open || e.code !== 'Tab' || (screen !== 'pause' && screen !== 'guardian') || replaceWalk.open)
+    if (website.open || contextLost || e.code !== 'Tab' || (screen !== 'pause' && screen !== 'guardian') || replaceWalk.open)
       return
     const list = Array.from(
       el(screen === 'guardian' ? 'guardians' : 'rest').querySelectorAll<HTMLElement>(
@@ -449,6 +508,7 @@ async function main() {
     }
   })
   window.addEventListener('resize', () => {
+    if (contextLost) return
     budget.resume()
     selectDetail(true)
     dirty = true
@@ -456,23 +516,42 @@ async function main() {
   window.addEventListener('pagehide', write)
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && (screen === 'title' || screen === 'guardian')) sound.pause()
-    else if (!document.hidden && !website.open && titleSoundUnlocked && (screen === 'title' || (screen === 'guardian' && fromPicker === 'title'))) void enableSound()
+    else if (!document.hidden && !contextLost && !website.open && titleSoundUnlocked && (screen === 'title' || (screen === 'guardian' && fromPicker === 'title'))) void enableSound()
     if (document.hidden && (screen === 'game' || screen === 'story')) pause()
     stamp = performance.now()
     metricAt = frameCount = 0
     budget.resume()
   })
+  // Modal dialogs escape inherited inertness. Suspend the confirmation
+  // itself so a queued Start again can never replace a walk during recovery.
+  let restorePrompt: string | undefined
+  function suspendControls(suspended: boolean) {
+    canvas.inert = suspended || (screen !== 'game' && screen !== 'story')
+    for (const id of ['opening', 'guardians', 'confirm', 'story', 'hud', 'rest']) el(id).inert = suspended
+    if (suspended && replaceWalk.open) {
+      restorePrompt ??= el('replace-help').textContent ?? ''
+      el('replace-help').textContent = 'Graphics paused. Your browser is restoring the valley…'
+    } else if (!suspended && restorePrompt !== undefined) {
+      el('replace-help').textContent = restorePrompt
+      restorePrompt = undefined
+      if (replaceWalk.open) el('keep').focus({ preventScroll: true })
+    }
+  }
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault()
     write()
     input.reset()
     contextLost = true
+    suspendControls(true)
     sound.pause()
     view.releaseContext()
     error('Graphics paused. Your browser is restoring the valley…')
   })
   canvas.addEventListener('webglcontextrestored', () => {
     contextLost = false
+    suspendControls(false)
+    stamp = performance.now()
+    budget.resume()
     issue.hidden = true
     issue.textContent = ''
     dirty = true

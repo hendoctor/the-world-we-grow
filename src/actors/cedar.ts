@@ -121,6 +121,18 @@ export class Cedar {
   private fingers = [-1, 1, 0].map(() =>
     this.wood.add([0.052, 0.044, 0.038, 0.026, 0.009], rgb(0xb4976b), 6, 1, 0, true),
   )
+  // Follow the bent centreline backwards from the grip. A straight
+  // tangent misses the wood on short casts and during the recoil.
+  private alongBranch(out: T.Vector3, back: number) {
+    for (let i = this.knots.length - 1; i > 0; i--) {
+      const a = this.knots[i],
+        b = this.knots[i - 1]
+      const length = a.distanceTo(b)
+      if (length > back) return out.lerpVectors(a, b, back / length)
+      back -= length
+    }
+    return out.copy(this.knots[0])
+  }
   private knots = Array.from({ length: 13 }, () => v())
   readonly roots: Roots
   private fork: LowFork
@@ -177,7 +189,8 @@ export class Cedar {
       windup = branch.windup * move,
       load = branch.tension
     const pullingFork = branch.shapeId !== undefined && branch.shapeId !== WIND
-    this.fit(a.id)
+    // Complete the current hand’s recoil before replacing its skeleton.
+    if (this.figure.id !== a.id || (!branch.busy && !a.extension && !a.throwTime)) this.fit(a.id)
     const bed = game.contacts.ground(a.x, a.z)
     const support = (x: number, z: number) => {
       const solid = game.contacts.support(x, z, a.y)
@@ -301,7 +314,7 @@ export class Cedar {
       const width = 0.084 + 0.068 * t + 0.061 * grasp * (1 - 0.23 * caught)
       const length = 0.092 + 0.114 * t + 0.032 * grasp
       const points = [
-        along(-0.14, 0, 0),
+        this.alongBranch(v(), 0.14),
         along(-0.067, width * 0.57, 0.038),
         along(0.045, width, 0.062 + grasp * 0.047),
         along(length * 0.76, width * (1.25 - 0.45 * caught), 0.049 + 0.039 * grasp),
@@ -315,7 +328,8 @@ export class Cedar {
         const { axis, near, over, weight, r } = wrap
         const arc = (i === 2 ? -1 : 1) * (1.48 + 1.01 * caught)
         const surface = v()
-        for (let j = 0; j < points.length; j++) {
+        // Keep the palm on the wrist when the distal twigs grip the log.
+        for (let j = 1; j < points.length; j++) {
           const u = j / (points.length - 1)
           const angle = u * arc
           const spread = side * Math.min(0.16, 0.6 * r) * smooth(0, 0.72, u)
@@ -332,7 +346,7 @@ export class Cedar {
     this.wood.changed()
     // Carry a spray of needles back along the flexing limb as it grows.
     // This keeps the fork visible and keeps a cedar silhouette in first person.
-    this.hand.position.lerpVectors(this.tip, this.knots[7], 0.68 * t).addScaledVector(tangent, -0.12)
+    this.alongBranch(this.hand.position, 0.12 + 0.68 * t * this.tip.distanceTo(this.knots[7]))
     this.hand.scale.setScalar((1 - 0.05 * t - 0.63 * closeGrip) * branchWidth * smooth(0.21, 0.63, stretch))
     this.hand.quaternion.setFromUnitVectors(v(0, 0, -1), tangent)
     this.hand.rotateZ(0.075 * Math.sin(seconds * 4) * move + 0.39 * caught + 0.23 * windup)

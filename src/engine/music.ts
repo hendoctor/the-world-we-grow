@@ -78,7 +78,8 @@ export class Music {
   private gameplay = false
   private disposed = false
   private generation = 0
-  private retryAfter = 0
+  private retry?: ReturnType<typeof setTimeout>
+  private failures = 0
   private duckUntil = 0
   private level = 1
   private nearWater = false
@@ -172,7 +173,23 @@ export class Music {
     try { return await task }
     finally { this.loads.delete(cue.id); this.aborts.delete(controller) }
   }
+  private clearRetry() {
+    if (this.retry !== undefined) clearTimeout(this.retry)
+    this.retry = undefined
+    this.failures = 0
+  }
+  private retryCue(generation: number) {
+    // The director only reports changes. Recover a transient failure without
+    // asking for another gesture, then stop after 10, 20 and 40 second waits.
+    if (generation !== this.generation || this.disposed || this.paused || !this.enabled ||
+        this.retry !== undefined || this.failures >= 3) return
+    this.retry = setTimeout(() => {
+      this.retry = undefined
+      if (generation === this.generation && !this.disposed && !this.paused && this.enabled) void this.play()
+    }, 10000 * 2 ** this.failures++)
+  }
   private cancelLoads() {
+    this.clearRetry()
     this.generation++
     for (const controller of this.aborts) controller.abort()
   }
@@ -180,14 +197,12 @@ export class Music {
   async play(): Promise<void> {
     this.paused = false
     this.gain()
-    if (this.disposed || !this.enabled || !this.cues.length) return
+    if (this.disposed || !this.enabled || !this.cues.length || this.retry !== undefined) return
     if (this.current) {
-      const queued = this.queued; this.queued = undefined
-      if (queued && queued !== this.current.id) void this.request(queued)
+      if (this.queued) void this.request(this.queued)
       return
     }
     if (this.starting) { await this.starting; if (!this.current && !this.paused && this.enabled) return this.play(); return }
-    if (performance.now() < this.retryAfter) return
     const generation = this.generation
     this.starting = (async () => {
       try {
@@ -206,20 +221,20 @@ export class Music {
         gain.gain.setValueAtTime(0, when)
         gain.gain.linearRampToValueAtTime(1, when + .35)
         source.start(when)
+        this.clearRetry()
         this.epoch = when
         this.current = { id: cue.id, source, gain }
         const queued = this.queued
         this.queued = undefined
         if (queued && queued !== cue.id) void this.request(queued)
       } catch {
-        // Music is optional. A failed asset must not disable nature sounds,
-        // freeze Begin, or create an unhandled rejection / retry storm.
-        if (generation === this.generation && this.enabled && !this.paused) this.retryAfter = performance.now() + 10000
+        this.retryCue(generation)
       }
     })()
     try { await this.starting } finally { this.starting = undefined }
   }
   pause() {
+    this.clearRetry()
     this.paused = true
     this.gain()
     // Preserve the playing voice and transport through context suspension.
@@ -227,21 +242,28 @@ export class Music {
   }
   async request(id: string) {
     if (this.disposed) return
-    if (this.paused || !this.enabled) { this.queued = id; return }
-    if (!this.current) { this.queued = id; return }
-    if (this.incoming) { this.queued = id === this.incoming.id ? undefined : id; return }
-    if (id === this.current.id) return
+    if (this.queued !== id) this.clearRetry()
+    this.queued = id
+    if (this.paused || !this.enabled || this.retry !== undefined) return
+    if (!this.current) {
+      if (!this.starting) await this.play()
+      return
+    }
+    if (this.incoming) { if (id === this.incoming.id) this.queued = undefined; return }
+    // Returning to the current cue also supersedes any in-flight replacement.
+    const generation = ++this.generation
+    if (id === this.current.id) { this.queued = undefined; return }
     const cue = this.cues.find(c => c.id === id)
     if (!cue) return
-    const generation = ++this.generation
     try {
       const buffer = await this.load(cue)
-      if (generation !== this.generation || this.disposed) return
-      if (this.paused || !this.enabled) { this.queued = id; return }
+      if (generation !== this.generation || this.disposed || this.paused || !this.enabled || this.queued !== id) return
       const now = this.context.currentTime
       const when = this.epoch + Math.ceil((now + 0.08 - this.epoch) / cue.barSeconds) * cue.barSeconds
       const outgoing = this.current
       this.incoming = crossfade(this.context, outgoing, buffer, cue, when, phaseAt(when, this.epoch, cue.loopSeconds), this.bus)
+      this.clearRetry()
+      this.queued = undefined
       outgoing.source.onended = () => {
         outgoing.source.disconnect(); outgoing.gain.disconnect()
         if (this.disposed) return
@@ -252,7 +274,10 @@ export class Music {
         this.queued = undefined
         if (queued && queued !== this.current?.id) void this.request(queued)
       }
-    } catch { /* Keep the current cue when a replacement cannot load. */ }
+    } catch {
+      // Keep the current loop playing while the replacement is unavailable.
+      this.retryCue(generation)
+    }
   }
   dispose() {
     this.disposed = true

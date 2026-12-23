@@ -21,7 +21,9 @@ Open the local address printed by Vite and choose **New walk**. In **Choose your
 
 With a checkpoint, **Continue** goes straight to the saved walk with its guardian. Starting over from the title or pause menu asks for confirmation after **Begin**. **Keep this walk** returns without replacing progress.
 
-Cedar has a short springy stride. Redwood takes longer steps and folds lower under the arch. Both have the same running speed, jump impulse, reach and leverage. You can switch in **Pause → Settings → Character** while standing on solid ground. The checkpoint stores your guardian. Walks saved before character selection open as Cedar. Saves stay in the current browser on that address.
+Cedar has a short springy stride. Redwood takes longer steps and folds lower under the arch. Both turn immediately, ease into a sprint and clear the same gaps. Redwood takes longer to accelerate and holds each step longer. You can switch in **Pause → Settings → Character** while standing on solid ground. The checkpoint stores your guardian. Walks saved before character selection open as Cedar. Saves stay in the current browser on that address.
+
+For the same walk, keep one playing tab open at a time. If another tab changes the saved walk, this tab can still explore. Pause shows when progress here is temporary. Reload to reopen the saved walk. **Start again** asks for confirmation if the checkpoint changes while the prompt is open.
 
 ## Controls
 

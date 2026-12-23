@@ -91,7 +91,7 @@ export const stillLog = (): Windfall => ({ offset: 0, speed: 0, linked: false, b
 
 /** The branch supplies a pull only once the roots and branch have settled.
  * Swept leading cap prevents the windfall pushing through its operator. */
-function roll(log: Windfall, a: Actor, branch: Branch) {
+function roll(log: Windfall, a: Actor, branch: Branch, radius: number) {
   const body = logBody(log.offset)
   const goal = branch.direct?.roll
   log.linked = branch.driving && a.grounded && (goal !== undefined || log.offset < travel)
@@ -248,12 +248,17 @@ export function move(
   a.braking = (wasRunning || a.braking) && wanted < 0.001 && length(next) > 0.001
   const baseShapes = bodies(world, a, log.offset, 2.2)
   const nearby = contacts?.obstacles(a, baseShapes) ?? baseShapes
-  if (contacts && (!a.grounded || nearby.length > baseShapes.length)) contacts.separate(a, nearby)
+  // A valid Cedar checkpoint can be 32 mm inside Redwood’s wider sweep.
+  // A cast starting inside a cylinder misses its entry, even at walking speed.
+  const projected =
+    contacts && nearby.length && (!a.grounded || nearby.length > baseShapes.length || radius > trunkRadius)
+      ? contacts.separate(a, nearby, radius)
+      : nearby
   const logShape = logBody(log.offset)
   const ground = (x: number, z: number) => contacts?.ground(x, z) ?? world.floor(x, z)
   const foot = ground(a.x, a.z)
   const above = a.y - foot > fallen.height - 0.055 || gap(a, logShape) < radius - 0.008
-  const solid = above ? nearby.filter((b) => b.id !== 'windfall') : nearby
+  const solid = above ? projected.filter((b) => b.id !== 'windfall') : projected
   let step = slide(a, next, radius, dt, solid)
   const qp = { x: step.position.x, z: step.position.z }
   clampToBasin(qp)
@@ -355,7 +360,7 @@ export function move(
   if (wasDown && stepDown) effects.push('step')
   const prior = log.offset,
     linked = log.linked
-  roll(log, a, branch)
+  roll(log, a, branch, radius)
   if (!linked && log.linked) effects.push('tug')
   if (prior < travel && log.offset === travel) effects.push('rolled')
   const yaw = branch.target

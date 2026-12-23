@@ -688,6 +688,27 @@ select {
   font-size: 0.98rem;
 }
 #panel #save-status {
+  margin: 0;
+}
+#panel #save-status:not(:empty) {
+  border-inline-start: 0.18rem solid var(--gold);
+  background: #f4da9f10;
+  color: var(--cream);
+  font-size: 0.95rem;
+  line-height: 1.4;
+  margin-bottom: 0.95rem;
+  padding: 0.6rem 0.8rem;
+}
+#resume + #rest-goal {
+  margin-top: 1rem;
+}
+@media (max-height: 380px) {
+  #panel:has(#save-status:not(:empty)) h2 {
+    font-size: 2.25rem;
+    margin: 0.35rem 0 0.7rem;
+  }
+}
+#panel #save-note {
   font-size: 0.875rem;
   color: #b2c8ba;
   margin-bottom: 0.2rem;

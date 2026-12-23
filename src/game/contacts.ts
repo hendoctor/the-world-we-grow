@@ -2,7 +2,7 @@ import { body } from './body'
 import { belowDeck, bridgeObstacles, bridgeTop } from './bridge'
 import { type Point, type XZ, clamp, mix, direction, wrap, distance, random, smooth } from './math'
 import type { Actor, Surface, View, Barrier } from './contracts'
-import { add, sub, unit, forward, dot, nearest, gap, cast, type Capsule } from './collision'
+import { add, sub, unit, forward, dot, nearest, gap, cast, segmentGap, SKIN, type Capsule } from './collision'
 import type { MotionSample } from './motionSample'
 import { headroom, inReach, soffit, solidDebris } from '../world/bridge'
 import { bodies, radius } from './motion'
@@ -20,7 +20,7 @@ import {
   span,
   stamp,
 } from '../world/inventory'
-import { type Plant, stemAt, stemLean, roadway } from '../world/landmarks'
+import { type Plant, stemAt, stemLean, roadway, fallen } from '../world/landmarks'
 import { bankDistance, trailDistance, raisedSurface, riverbed, inBounds, FARM, REGION } from '../world/basin'
 import { Dynamics, type Change } from './dynamics'
 import { houseBounds, woodAt } from '../world/housePlan'
@@ -259,15 +259,21 @@ export class Contacts {
   // leaning trunk, a mantle cancelled over the lip, or a v4 save in
   // a newly placed rail can introduce contact from above. Reproject
   // only the overlap. Never turn it into a launch impulse.
-  separate(a: Actor, shapes: Capsule[]) {
-    const radius = body(a).sweep
+  separate(a: Actor, shapes: Capsule[], sweep = body(a).sweep) {
+    const x = a.x,
+      z = a.z
+    let first: Capsule | undefined
+    let other: Capsule | undefined
     for (let pass = 0; pass < 6; pass++) {
       let touched = false
       for (const c of shapes) {
-        if (c.id === 'windfall') continue
+        // A wider stance at the foot of the log is not a jump onto it.
+        // Preserve existing support for a player already above the log.
+        if (c.id === 'windfall' && (sweep <= radius || a.y > this.ground(a.x, a.z) + fallen.height * 0.5))
+          continue
         const closest = nearest(a, c),
           d = distance(closest, a),
-          pad = radius + c.radius
+          pad = sweep + c.radius
         // A shoulder can expand by less than a tenth of a millimetre
         // as the crown unfolds. Even that overlap starts a sweep inside
         // the surface, where the ray would miss the entry entirely.
@@ -275,10 +281,40 @@ export class Contacts {
         const n = d > 1e-7 ? unit(sub(a, closest)) : forward(a.yaw + Math.PI)
         a.x = closest.x + n.x * (pad + 0.0001)
         a.z = closest.z + n.z * (pad + 0.0001)
+        if (sweep > radius && c.id === 'trunk') {
+          first ??= c
+          // Remember the trunk that actually pushed us back into the first.
+          if (!other && c !== first && gap(a, first) < sweep) other = c
+        }
         touched = true
       }
-      if (!touched) break
+      if (!touched) return shapes
     }
+    // Recover a trapped stance only if both stems and every other full-size
+    // obstacle were clear before projection. A nearby third contact may
+    // have been resolved last, so it must never choose the pair.
+    if (!first || !other || (gap(a, first) >= sweep && gap(a, other) >= sweep)) return shapes
+    const passage = segmentGap(first, other)
+    if (passage >= 2 * sweep) return shapes
+    const start = { ...a, x, z }
+    const stem = Math.max(radius, body(start).radius)
+    if (shapes.some((c) => gap(start, c) < (c === first || c === other ? stem : sweep))) return shapes
+    // Fit the passage with one skin to spare. Off centre, keep any unused
+    // width on the far shoulder. Never fold the stem or change world geometry.
+    const half = Math.max(stem, passage * 0.5 - SKIN)
+    const left = Math.max(stem, gap(start, first) - SKIN)
+    const right = Math.max(stem, gap(start, other) - SKIN)
+    const trim = (side: number, opposite: number) =>
+      Math.max(0, sweep - Math.min(side, 2 * half - Math.min(half, opposite)))
+    const l = trim(left, right)
+    const r = trim(right, left)
+    if (first.radius < l || other.radius < r) return shapes
+    a.x = x
+    a.z = z
+    return shapes.map((c) => {
+      const tuck = c === first ? l : c === other ? r : 0
+      return tuck > 0 ? { ...c, radius: c.radius - tuck } : c
+    })
   }
   /** Pure movement collision shapes. Passive impulses are dispatched once
    * the movement lane resolves the actual foot travel for this tick. */

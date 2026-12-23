@@ -150,7 +150,7 @@ export class Adventure {
   // Keep the optional guide and compass on the same walkable lane. A
   // displaced beam may leave the opening to either side of the centre.
   waypoint(goal: Goal) {
-    return lead(this.actor, goal, this.contacts.bodies.reach?.passage)
+    return lead(this.actor, goal, this.contacts.bodies.reach)
   }
   get windfall() {
     return this.log.offset < travel && touchingLog(this.actor, this.log.offset)

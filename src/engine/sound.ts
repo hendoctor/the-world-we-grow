@@ -172,8 +172,18 @@ export class Soundscape {
   }
   volume(v: number) {
     this.level = clamp(v)
-    if (this.output && this.context)
-      this.output.gain.setTargetAtTime(this.playing ? this.level : 0, this.context.currentTime, 0.044)
+    if (!this.output || !this.context) return
+    const gain = this.output.gain, now = this.context.currentTime
+    // Anchor every change to the audio clock. A rapid resume must cancel a
+    // pending release, and pause must reach zero before the context sleeps.
+    if (gain.cancelAndHoldAtTime) gain.cancelAndHoldAtTime(now)
+    else {
+      const current = gain.value
+      gain.cancelScheduledValues(now)
+      gain.setValueAtTime(current, now)
+    }
+    if (this.playing && this.level) gain.setTargetAtTime(this.level, now, 0.044)
+    else gain.linearRampToValueAtTime(0, now + 0.036)
   }
   pause() {
     this.selection++
@@ -187,7 +197,7 @@ export class Soundscape {
     clearTimeout(this.suspendTimer)
     this.suspendTimer = setTimeout(() => {
       if (!this.playing && this.context?.state === 'running') void this.context.suspend().catch(() => {})
-    }, 140)
+    }, 225)
     for (const part of this.live.values()) { try { part.source.stop(this.context!.currentTime + 0.025) } catch {} }
     this.live.clear()
   }

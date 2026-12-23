@@ -1,4 +1,4 @@
-import { workingBank } from '../world/bridge'
+import { workingBank, guideSlope, type BridgeReach } from '../world/bridge'
 import { bridgeTop } from './bridge'
 import { houseExit, houseBounds } from '../world/housePlan'
 import type { XZ } from './math'
@@ -153,7 +153,7 @@ export function location(p: XZ) {
 
 // An optional compass follows the accessible side of the stream, including
 // the earth ramp over the culvert. The guide can steer while forward is held.
-export function lead(p: XZ, goal: Goal, passage?: number): XZ {
+export function lead(p: XZ, goal: Goal, reach?: BridgeReach): XZ {
   const exit = houseExit(p)
   if (exit) return exit
   const s = -p.z,
@@ -171,6 +171,10 @@ export function lead(p: XZ, goal: Goal, passage?: number): XZ {
   // From the low channel stay on the bed until the far spring of the
   // arch is behind us. Cutting across a steep stone wing traps the guide.
   const across = Math.sign(target - REGION.dam)
+  // The side-step clearance test describes the approach from the inlet.
+  // On the way back to the orchard keep the surveyed through-lane. A
+  // nearer gap at the outlet may end at the diagonal tip of the alder.
+  const passage = across > 0 ? reach?.guideLane(p.x, p.z) : reach?.passage
   const progress = (s - REGION.dam) * across
   if (
     Math.abs(target - REGION.dam) > 5 &&
@@ -182,7 +186,7 @@ export function lead(p: XZ, goal: Goal, passage?: number): XZ {
     // side gap first. A diagonal straight at the arch catches the beam.
     if (passage !== undefined && Math.abs(passage - roadway) > 0.6 && progress < -5.25) {
       const side = Math.abs(p.x - passage)
-      if (side > 0.08) return { x: passage, z: p.z - across * 0.25 * side }
+      if (side > 0.08) return { x: passage, z: p.z - across * guideSlope * side }
     }
     return { x: passage ?? roadway, z: -REGION.dam + (progress < -3.25 ? 3.05 : -4.2) * across }
   }

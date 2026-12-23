@@ -8,6 +8,7 @@ export const axisX = middle(REGION.dam)
 export const reachStart = REGION.dam - 11,
   reachEnd = REGION.dam + 13
 export const throat = REGION.dam - 2.53
+export const guideSlope = 0.25
 export const bridgeLog = 'wrack/old-culvert/alder'
 export const bridgeStone = 'wrack/old-culvert/shale'
 
@@ -119,6 +120,32 @@ export class BridgeReach {
   // A hydraulic opening and a walkable opening are independent. Keep
   // a conservative continuous route from the approach out under the arch.
   passage?: number
+  // Sweep the same nine lanes as the water puzzle. Reuse the records
+  // between solves so an active log does not allocate a fresh lane table.
+  private readonly lanes = [0, -0.27, 0.27, -0.54, 0.54, -0.78, 0.78, -0.91, 0.91].map((dx) => ({
+    x: axisX + dx,
+    open: false,
+    room: Infinity,
+  }))
+  private approach = -Infinity
+  guideLane(x: number, z?: number) {
+    if (this.passage === undefined || this.passage === axisX) return this.passage
+    const first = this.lanes.find((l) => l.open)!
+    let lane = first
+    for (const other of this.lanes) {
+      if (other.open && Math.abs(other.x - x) < Math.abs(lane.x - x)) lane = other
+    }
+    // Preserve the guide's original opening when the other side is tighter
+    // and the entire sideways approach clears the near end. Once alongside
+    // the beam, stay in the nearest clear corridor instead of crossing wood.
+    if (
+      z !== undefined &&
+      first.room > lane.room + 0.025 &&
+      z - guideSlope * Math.abs(first.x - x) > this.approach
+    )
+      return first.x
+    return lane.x
+  }
   surge = 0
   private crestAt = -Infinity
   private carriedAt = 0
@@ -157,7 +184,12 @@ export class BridgeReach {
     this.seen = d.layout
     this.last = tick
     this.moving = false
-    const lanes = [0, -0.27, 0.27, -0.54, 0.54, -0.78, 0.78, -0.91, 0.91].map((dx) => axisX + dx)
+    const lanes = this.lanes
+    this.approach = -Infinity
+    for (const lane of lanes) {
+      lane.open = true
+      lane.room = Infinity
+    }
     const test = (h: Hold, a: Point, b: Point) => {
       if (!solidDebris(h) || Math.min(a.y, b.y) - h.r > 1.58 || Math.max(a.y, b.y) + h.r < -0.59) return
       // Intersect the actual segment with a swept body along the entire
@@ -167,8 +199,10 @@ export class BridgeReach {
       const margin = h.r + trunkRadius + 0.025
       if (Math.max(a.z, b.z) < -REGION.dam - 3.15 - margin || Math.min(a.z, b.z) > -throat + 2.65 + margin)
         return
-      for (let i = lanes.length - 1; i >= 0; i--) {
-        const x = lanes[i]
+      this.approach = Math.max(this.approach, Math.max(a.z, b.z) + margin)
+      for (const lane of lanes) {
+        if (!lane.open) continue
+        const x = lane.x
         const lo = -REGION.dam - 3.15,
           hi = -throat + 2.65
         const u = dx ? clamp((x - a.x) / dx) : 0
@@ -177,7 +211,8 @@ export class BridgeReach {
           return (a.x + dx * t - x) ** 2 + (a.z + dz * t - z) ** 2
         }
         if (Math.min(dist(lo), dist(hi), dist(clamp(a.z + dz * u, lo, hi))) < margin * margin)
-          lanes.splice(i, 1)
+          lane.open = false
+        lane.room = Math.min(lane.room, Math.abs(a.x + dx * u - x) - margin)
       }
     }
     const obstacles: (Obstruction & { priority: number; id: string })[] = []
@@ -214,7 +249,7 @@ export class BridgeReach {
     }
     if (obstacles.length > maxObstacles)
       obstacles.sort((a, b) => a.priority - b.priority || (a.id < b.id ? -1 : 1))
-    this.passage = lanes[0]
+    this.passage = lanes.find((l) => l.open)?.x
     this.field.solve(obstacles)
     // Accumulate the first release. Small oscillations of floating sticks
     // cannot launch fresh fronts from the same stored head.

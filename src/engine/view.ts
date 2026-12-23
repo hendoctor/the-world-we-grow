@@ -55,6 +55,7 @@ export class Viewport {
   tier: Tier
   private targetsFor = ''
   private lastPose = -1
+  private lastHero?: Adventure['actor']['id']
   ratio = 1
   dt = 1 / 60
   lightOnly: boolean
@@ -178,6 +179,7 @@ export class Viewport {
     this.photo.reset()
     this.game.contacts.bodies.dispose()
     this.game = game
+    this.lastHero = undefined
     this.wildlife = new Wildlife(this.basin)
     this.scene.remove(this.chapter.group)
     this.chapter.group.traverse((x) => {
@@ -230,6 +232,11 @@ export class Viewport {
     this.weather.group.visible = false
     // Snap the cached sun shadow at contact and after retraction. In
     // the low-cost tier a resting depth map can otherwise last 80 frames.
+    // Selecting another guardian in Pause does not move the camera or
+    // change the grip. Its silhouette still invalidates both cached views.
+    const hero = menu ? undefined : point.id
+    const changedHero = hero !== this.lastHero
+    this.lastHero = hero
     const pose = (point.grip === 1 ? 1 : 0) + (this.game.branch.caught ? 2 : this.game.branch.busy ? 4 : 0)
     const low = tier === 'software' || tier === 'light'
     // Compile both paths on the first low-cost draw, before a visit.
@@ -254,7 +261,7 @@ export class Viewport {
       r,
       scene,
       tier,
-      this.lastPose !== pose && (pose === 0 || point.grip === 1 || this.game.branch.caught),
+      changedHero || (this.lastPose !== pose && (pose === 0 || point.grip === 1 || this.game.branch.caught)),
       this.depthCull,
       low ? this.casters : undefined,
     )
@@ -263,6 +270,7 @@ export class Viewport {
     const visitors = this.light.herds.value || this.light.pawFilter.value.x
     const soil = low && !visitors ? this.mats.openEarth : this.mats.earth
     for (const strip of this.land.patches.values()) strip.material = soil
+    if (changedHero) creek.invalidate()
     creek.reflect(r, scene, camera, tier, this.mirrorCull, updatedDepth)
     this.cull.select(camera, 0, this.land.group, this.woodland.group)
     this.weather.group.visible = true
